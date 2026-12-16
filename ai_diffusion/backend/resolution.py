@@ -136,6 +136,8 @@ class ScaledExtent(NamedTuple):
 # Image resolution for diffusion should be divisible by this factor, either because it is the
 # required latent compression factor, or to avoid border artifacts with UNET models.
 def diffusion_multiple(arch: Arch):
+    if arch is Arch.seedream:
+        return 8
     return 32 if arch is Arch.qwen2 else 16
 
 
@@ -161,6 +163,8 @@ class CheckpointResolution(NamedTuple):
                 # FLUX 3 Klein: about 1 MP, larger canvases get colour noise and weak edits.
                 # Bigger images use 2 passes (upscale and refine).
                 Arch.flux3: (512, 1024, 512**2, 1024**2),
+                # Seedream (cloud): the server returns exactly the requested 256..4096 px.
+                Arch.seedream: (256, 4096, 512**2, 4096**2),
             }
             default = (256, 2048, 512**2, 2048**2)
             if inpaint:

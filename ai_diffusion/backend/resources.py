@@ -95,6 +95,7 @@ class Arch(Enum):
     krea2 = "Krea 2"
     moss = "Moss"
     flux3 = "FLUX 3 Klein"
+    seedream = "Seedream"  # Baron: cloud model via Orchestrion node BaronSeedream
 
     auto = "Automatic"
     all = "All"
@@ -218,7 +219,7 @@ class Arch(Enum):
 
     @property
     def supports_cfg(self):
-        return self not in [Arch.flux, Arch.flux_k]
+        return self not in [Arch.flux, Arch.flux_k, Arch.seedream]
 
     @property
     def supports_alpha(self):
@@ -230,7 +231,11 @@ class Arch(Enum):
 
     @property
     def supports_edit(self):  # includes text-to-image models that can also edit
-        return self.is_edit or self.is_flux2 or self in [Arch.qwen2, Arch.krea2, Arch.flux3]
+        return (
+            self.is_edit
+            or self.is_flux2
+            or self in [Arch.qwen2, Arch.krea2, Arch.flux3, Arch.seedream]
+        )
 
     @property
     def is_sdxl_like(self):
@@ -282,6 +287,8 @@ class Arch(Enum):
                 return ["qwen_35_9b"]
             case Arch.flux3:
                 return ["qwen_3vl_4b"]
+            case Arch.seedream:
+                return []
             case _:
                 raise ValueError(f"Unsupported architecture: {self}")
 
@@ -308,7 +315,14 @@ class Arch(Enum):
             Arch.krea2,
             Arch.moss,
             Arch.flux3,
+            Arch.seedream,
         ]
+
+
+seedream_node = "BaronSeedream"
+"""Orchestrion cloud node for Seedream. Listed by /object_info only while the service is up."""
+seedream_max_images = 10
+seedream_prompt_limit = 4000
 
 
 class ResourceKind(Enum):

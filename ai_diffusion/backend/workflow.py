@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 
 from ..files import FileFormat, FileLibrary
 from ..image import Bounds, Extent, Image, ImageCollection, Mask, multiple_of
+from ..localization import translate
 from ..localization import translate as _
 from ..settings import PerformanceSettings, settings
 from ..style import SamplerPresets, Style, StyleSettings
@@ -2119,6 +2120,57 @@ _control_instructions = {
 }
 
 
+def seedream_size(extent: Extent):
+    """Seedream takes 256..4096 px per side in steps of 8 and returns exactly that size."""
+    scale = 1.0
+    if max(extent.width, extent.height) > 4096:
+        scale = 4096 / max(extent.width, extent.height)
+    if min(extent.width, extent.height) * scale < 256:
+        scale = 256 / min(extent.width, extent.height)
+
+    def side(x: int):
+        return min(4096, max(256, round(x * scale / 8) * 8))
+
+    return Extent(side(extent.width), side(extent.height))
+
+
+def seedream_prompt(cond: ConditioningInput):
+    prompt = cond.positive if cond.edit_reference else merge_prompt(cond.positive, cond.style)
+    return strip_prompt_comments(prompt).strip()[: resources.seedream_prompt_limit]
+
+
+def seedream(w: ComfyWorkflow, i: WorkflowInput):
+    """Baron: Seedream runs in the cloud (Orchestrion node BaronSeedream). Without input images
+    it generates, with images it edits: image_1 is the canvas, further images are references."""
+    cond = ensure(i.conditioning)
+    prompt = seedream_prompt(cond)
+    if not prompt:
+        raise ValueError(_("Seedream needs a text prompt."))
+    extent = i.extent
+    edit = i.kind is not WorkflowKind.generate
+    images: list[Output] = [w.load_image(i.image)] if edit else []
+    for control in cond.control:
+        if control.image is not None and len(images) < resources.seedream_max_images:
+            images.append(w.load_image(control.image))
+
+    size = seedream_size(extent.input if edit else extent.target)
+    seed = i.sampling.seed if i.sampling else 0
+    out = w.baron_seedream(prompt, size, seed, ensure(i.models).checkpoint, images)
+    if size != extent.target:
+        out = w.scale_image(out, extent.target)
+    if i.kind in (WorkflowKind.inpaint, WorkflowKind.refine_region):
+        params = ensure(i.inpaint)
+        bounds = params.target_bounds
+        mask = apply_grow_feather(w, w.load_mask(ensure(ensure(i.images).hires_mask)), params)
+        if bounds.extent != extent.target:
+            out = w.crop_image(out, bounds)
+            mask = w.crop_mask(mask, bounds)
+        out = w.apply_mask(out, denoise_to_compositing_mask(w, mask, params))
+    out = w.nsfw_filter(out, sensitivity=i.nsfw_filter)
+    w.send_image(out)
+    return w
+
+
 def build_instructions(cond: ConditioningInput, arch: Arch, inpaint: InpaintMode | None):
     instructions = ""
 
@@ -2252,6 +2304,9 @@ def prepare(
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
+    if is_live and arch is Arch.seedream:
+        # Every Seedream call is a paid cloud request; live updates would send one per stroke.
+        raise ValueError(translate("Seedream is not available in live mode. Choose another style."))
     if arch is Arch.sd15 or arch.is_sdxl_like:
         i.prompt_mode = style.prompt_mode
         i.a1111_gpu_noise = style.a1111_gpu_noise and i.prompt_mode == "a1111"
@@ -2351,7 +2406,7 @@ def prepare(
     if arch is Arch.sdxl and i.inpaint and i.inpaint.use_inpaint_model:
         i.models.dynamic_caching = False  # inpaint model incompatible with dynamic caching
 
-    i.batch_count = 1 if is_live else i.batch_count
+    i.batch_count = 1 if is_live or arch is Arch.seedream else i.batch_count
     i.color_match = 1.0 if settings.color_match else 0.0
     i.nsfw_filter = settings.nsfw_filter
     return i
@@ -2418,6 +2473,17 @@ def _create(
                     )
                 )
     misc = MiscParams(i.batch_count, i.color_match, i.nsfw_filter)
+
+    if i.models is not None and i.models.version is Arch.seedream:
+        if i.kind in (
+            WorkflowKind.generate,
+            WorkflowKind.inpaint,
+            WorkflowKind.refine,
+            WorkflowKind.refine_region,
+        ):
+            return seedream(workflow, i)
+        if i.kind is WorkflowKind.upscale_tiled:
+            raise ValueError(_("Seedream does not support tiled upscaling. Choose another style."))
 
     if i.models is not None and i.sampling is not None:
         _fix_qwen21_turbo(i.models, i.sampling)

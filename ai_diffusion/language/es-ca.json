@@ -851,6 +851,15 @@
     "Undo insertion": "Undo insertion",
     "Use this prompt": "Use this prompt",
     "Select an available model before asking Kadance": null,
-    "Type to search styles": "Escriviu per cercar estils"
+    "Type to search styles": "Escriviu per cercar estils",
+    "Seedream needs a text prompt.": "Seedream necessita un prompt de text.",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream no admet l'escalat per mosaics. Tria un altre estil.",
+    "Seedream is not available in live mode. Choose another style.": "Seedream no està disponible en mode en directe. Tria un altre estil.",
+    "Seedream declined the request: ": "Seedream ha rebutjat la sol·licitud: ",
+    "Seedream rejected the request.": "Seedream ha rebutjat la sol·licitud.",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream no ha acceptat el prompt. Reformula'l i torna-ho a provar.",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream no està disponible temporalment. Torna-ho a provar més tard o tria un altre estil.",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "No hi ha prou bleatbucks: se'n necessiten {required}, saldo {balance}.",
+    "Not enough bleatbucks for this task.": "No hi ha prou bleatbucks per a aquesta tasca."
   }
 }

@@ -851,6 +851,15 @@
     "Undo insertion": "Undo insertion",
     "Use this prompt": "Use this prompt",
     "Select an available model before asking Kadance": null,
-    "Type to search styles": "พิมพ์เพื่อค้นหาสไตล์"
+    "Type to search styles": "พิมพ์เพื่อค้นหาสไตล์",
+    "Seedream needs a text prompt.": "Seedream ต้องมีพรอมต์ข้อความ",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream ไม่รองรับการขยายแบบแบ่งไทล์ โปรดเลือกสไตล์อื่น",
+    "Seedream is not available in live mode. Choose another style.": "Seedream ใช้ในโหมดสดไม่ได้ โปรดเลือกสไตล์อื่น",
+    "Seedream declined the request: ": "Seedream ปฏิเสธคำขอ: ",
+    "Seedream rejected the request.": "Seedream ปฏิเสธคำขอ",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream ไม่ยอมรับพรอมต์ โปรดเรียบเรียงใหม่แล้วลองอีกครั้ง",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream ไม่พร้อมใช้งานชั่วคราว โปรดลองใหม่ภายหลังหรือเลือกสไตล์อื่น",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "bleatbucks ไม่พอ: ต้องใช้ {required} ยอดคงเหลือ {balance}",
+    "Not enough bleatbucks for this task.": "bleatbucks ไม่พอสำหรับงานนี้"
   }
 }

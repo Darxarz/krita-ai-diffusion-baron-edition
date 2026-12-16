@@ -851,6 +851,15 @@
     "Undo insertion": "Отменить вставку",
     "Use this prompt": "Использовать промпт",
     "Select an available model before asking Kadance": "Перед обращением к Кадансу выбери доступную модель",
-    "Type to search styles": "Начните вводить, чтобы найти стиль"
+    "Type to search styles": "Начните вводить, чтобы найти стиль",
+    "Seedream needs a text prompt.": "Seedream нужен текстовый запрос.",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream не поддерживает увеличение по тайлам. Выберите другой стиль.",
+    "Seedream is not available in live mode. Choose another style.": "Seedream недоступен в режиме реального времени. Выберите другой стиль.",
+    "Seedream declined the request: ": "Seedream отклонил запрос: ",
+    "Seedream rejected the request.": "Seedream отклонил запрос.",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream не принял запрос. Переформулируйте его и попробуйте снова.",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream временно недоступен. Попробуйте позже или выберите другой стиль.",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "Не хватает беелетиков: нужно {required}, на счёте {balance}.",
+    "Not enough bleatbucks for this task.": "Не хватает беелетиков для этой задачи."
   }
 }

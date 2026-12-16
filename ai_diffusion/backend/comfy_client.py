@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import struct
 import uuid
 from collections.abc import Iterable, Sequence
@@ -411,6 +412,7 @@ class ComfyClient(Client):
                 if msg["type"] == "execution_error":
                     if job := await self._get_active_job(msg["data"]["prompt_id"]):
                         error = msg["data"].get("exception_message", "execution_error")
+                        error = seedream_error_message(error)
                         traceback = msg["data"].get("traceback", "no traceback")
                         log.error(f"Job {job} failed: {error}\n{traceback}")
                         self._clear_job(job.id)
@@ -567,6 +569,12 @@ class ComfyClient(Client):
         else:
             log.info("GGUF support: node is not installed.")
 
+        # Baron: Seedream runs in the cloud behind Orchestrion; the node only exists while
+        # the service is available, there is no checkpoint file.
+        if resources.seedream_node in nodes:
+            for name in nodes.options(resources.seedream_node, "model") or ["seedream-5.5"]:
+                models.checkpoints[name] = CheckpointInfo(name, Arch.seedream, FileFormat.diffusion)
+
     async def _transfer_result_image(self, id: str):
         try:
             data = await self._requests.download(f"{self.url}/api/etn/image/{id}", timeout=300)
@@ -700,6 +708,17 @@ class ComfyClient(Client):
         if len(missing) > 0:
             log.info(f"{sdver.value}: missing {len(missing)} models")
         return missing
+
+
+_seedream_refusal = re.compile(r"Seedream: (.+?) \u2014")
+
+
+def seedream_error_message(error: str):
+    """The Orchestrion Seedream node reports a refusal (moderation, known characters, timeout) as
+    'Image with ID Seedream: <reason> — not found in cache.' No coins are charged then."""
+    if match := _seedream_refusal.search(error):
+        return _("Seedream declined the request: ") + match.group(1)
+    return error
 
 
 def parse_url(url: str):

@@ -851,6 +851,15 @@
     "Undo insertion": "Undo insertion",
     "Use this prompt": "Use this prompt",
     "Select an available model before asking Kadance": null,
-    "Type to search styles": "輸入以搜尋風格"
+    "Type to search styles": "輸入以搜尋風格",
+    "Seedream needs a text prompt.": "Seedream 需要文字提示詞。",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream 不支援分塊放大。請選擇其他風格。",
+    "Seedream is not available in live mode. Choose another style.": "Seedream 無法在即時模式中使用。請選擇其他風格。",
+    "Seedream declined the request: ": "Seedream 拒絕了請求：",
+    "Seedream rejected the request.": "Seedream 拒絕了請求。",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream 未接受該提示詞。請換個說法後重試。",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream 暫時無法使用。請稍後重試或選擇其他風格。",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "bleatbucks 不足：需要 {required}，餘額 {balance}。",
+    "Not enough bleatbucks for this task.": "bleatbucks 不足，無法完成此任務。"
   }
 }

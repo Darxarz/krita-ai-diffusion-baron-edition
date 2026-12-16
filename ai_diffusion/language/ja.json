@@ -851,6 +851,15 @@
     "Undo insertion": "Undo insertion",
     "Use this prompt": "Use this prompt",
     "Select an available model before asking Kadance": null,
-    "Type to search styles": "入力してスタイルを検索"
+    "Type to search styles": "入力してスタイルを検索",
+    "Seedream needs a text prompt.": "Seedream にはテキストプロンプトが必要です。",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream はタイル単位のアップスケールに対応していません。別のスタイルを選んでください。",
+    "Seedream is not available in live mode. Choose another style.": "Seedream はライブモードでは使えません。別のスタイルを選んでください。",
+    "Seedream declined the request: ": "Seedream がリクエストを拒否しました: ",
+    "Seedream rejected the request.": "Seedream がリクエストを拒否しました。",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream がプロンプトを受け付けませんでした。表現を変えて再試行してください。",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream は一時的に利用できません。後で再試行するか、別のスタイルを選んでください。",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "bleatbucks が不足しています: 必要 {required}、残高 {balance}。",
+    "Not enough bleatbucks for this task.": "このタスクに必要な bleatbucks が不足しています。"
   }
 }

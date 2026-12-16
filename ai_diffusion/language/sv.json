@@ -851,6 +851,15 @@
     "Undo insertion": "Ångra infogning",
     "Use this prompt": "Använd denna prompt",
     "Select an available model before asking Kadance": "Välj en tillgänglig modell innan du frågar Kadance",
-    "Type to search styles": "Skriv för att söka stilar"
+    "Type to search styles": "Skriv för att söka stilar",
+    "Seedream needs a text prompt.": "Seedream behöver en textprompt.",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream stöder inte uppskalning i rutor. Välj en annan stil.",
+    "Seedream is not available in live mode. Choose another style.": "Seedream är inte tillgängligt i liveläge. Välj en annan stil.",
+    "Seedream declined the request: ": "Seedream avvisade begäran: ",
+    "Seedream rejected the request.": "Seedream avvisade begäran.",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream godtog inte prompten. Formulera om den och försök igen.",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream är tillfälligt otillgängligt. Försök igen senare eller välj en annan stil.",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "Inte tillräckligt med bleatbucks: {required} behövs, saldo {balance}.",
+    "Not enough bleatbucks for this task.": "Inte tillräckligt med bleatbucks för den här uppgiften."
   }
 }

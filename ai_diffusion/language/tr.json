@@ -851,6 +851,15 @@
     "Undo insertion": "Undo insertion",
     "Use this prompt": "Use this prompt",
     "Select an available model before asking Kadance": null,
-    "Type to search styles": "Stil aramak için yazın"
+    "Type to search styles": "Stil aramak için yazın",
+    "Seedream needs a text prompt.": "Seedream bir metin istemi gerektirir.",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream döşemeli büyütmeyi desteklemez. Başka bir stil seçin.",
+    "Seedream is not available in live mode. Choose another style.": "Seedream canlı modda kullanılamaz. Başka bir stil seçin.",
+    "Seedream declined the request: ": "Seedream isteği reddetti: ",
+    "Seedream rejected the request.": "Seedream isteği reddetti.",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream istemi kabul etmedi. Lütfen yeniden ifade edip tekrar deneyin.",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream geçici olarak kullanılamıyor. Daha sonra tekrar deneyin veya başka bir stil seçin.",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "Yetersiz bleatbucks: {required} gerekli, bakiye {balance}.",
+    "Not enough bleatbucks for this task.": "Bu görev için yeterli bleatbucks yok."
   }
 }

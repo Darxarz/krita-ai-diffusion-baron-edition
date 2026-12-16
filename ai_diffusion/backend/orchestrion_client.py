@@ -15,7 +15,7 @@ from ..image import ImageCollection
 from ..localization import translate as _
 from ..orchestrion import migrate_url
 from ..util import client_logger as log
-from .api import WorkflowInput
+from .api import WorkflowInput, WorkflowKind
 from .client import ClientEvent, User
 from .comfy_client import (
     ComfyClient,
@@ -23,10 +23,12 @@ from .comfy_client import (
     _extract_job_info_output,
     _extract_pose_json,
     _extract_text_output,
+    seedream_error_message,
     websocket_args,
 )
 from .network import NetworkError, RequestManager
-from .resources import Arch
+from .resources import Arch, seedream_max_images, seedream_node
+from .workflow import seedream_size
 
 
 def service_url(value: str):
@@ -88,6 +90,8 @@ def quote_text(quote: dict, count=1):
 
 
 def estimate_prompt(work: WorkflowInput):
+    if work.models is not None and work.models.version is Arch.seedream:
+        return estimate_seedream_prompt(work)
     # Pricing uses the largest rendering/output extent. No canvas pixels or
     # user prompts are transferred just to display a preliminary price.
     extents = [work.extent.initial, work.extent.desired, work.extent.target]
@@ -100,6 +104,64 @@ def estimate_prompt(work: WorkflowInput):
             "inputs": {"width": size.width, "height": size.height, "batch_size": work.batch_count},
         }
     }
+
+
+def estimate_seedream_prompt(work: WorkflowInput):
+    """Seedream is priced per call: output size plus the number of input images.
+    Placeholder image ids stand in for the canvas and references (nothing is uploaded)."""
+    edit = work.kind is not WorkflowKind.generate
+    refs = sum(1 for c in work.conditioning.control if c.image) if work.conditioning else 0
+    count = min(int(edit) + refs, seedream_max_images)
+    size = seedream_size(work.extent.input if edit else work.extent.target)
+    graph: dict[str, dict] = {}
+    inputs: dict = {
+        "prompt": "price estimate",
+        "width": size.width,
+        "height": size.height,
+        "seed": 0,
+        "model": work.models.checkpoint if work.models else "seedream-5.5",
+    }
+    for i in range(count):
+        node = str(i + 1)
+        graph[node] = {"class_type": "ETN_LoadImageCache", "inputs": {"id": f"quote-{i + 1}"}}
+        inputs[f"image_{i + 1}"] = [node, 0]
+    graph["seedream"] = {"class_type": seedream_node, "inputs": inputs}
+    graph["out"] = {
+        "class_type": "ETN_SaveImageCache",
+        "inputs": {"images": ["seedream", 0], "format": "PNG"},
+    }
+    return graph
+
+
+_seedream_missing_checks = 24  # x 15 s queue check interval = 6 minutes
+
+
+def _is_seedream(job: JobInfo):
+    models = job.work.models if job.work else None
+    return models is not None and models.version is Arch.seedream
+
+
+def request_error_message(error: NetworkError) -> str | None:
+    """Readable text for errors the site returns when a prompt is submitted."""
+    data = error.data if isinstance(error.data, dict) else {}
+    code = data.get("code")
+    if code == "seedream_invalid":
+        detail = str(data.get("error") or "").strip()
+        return _("Seedream rejected the request.") + (f" {detail}" if detail else "")
+    if code == "PROMPT_SAFETY_REWRITE_REQUIRED":
+        return _("Seedream did not accept the prompt. Please rephrase it and try again.")
+    if code == "seedream_unavailable":
+        return _("Seedream is temporarily unavailable. Try again later or choose another style.")
+    if error.status == 402:
+        required, balance = data.get("required"), data.get("balance")
+        if required is not None and balance is not None:
+            return _(
+                "Not enough bleatbucks: {required} needed, balance {balance}.",
+                required=f"{float(required):g}",
+                balance=f"{float(balance):g}",
+            )
+        return _("Not enough bleatbucks for this task.")
+    return None
 
 
 def lora_compatible(family: str, arch: Arch) -> bool | None:
@@ -254,32 +316,41 @@ class OrchestrionClient(ComfyClient):
         self._submitted_jobs[job.id] = job
         try:
             await super()._run_job(job)
-        except (NetworkError, asyncio.TimeoutError):
-            try:
-                queue = await self._get("queue", timeout=15)
-                history = await self._get(f"history/{job.id}", timeout=15)
-                acknowledged = job.id in history or any(
-                    entry[1] == job.id
-                    for key in ("queue_running", "queue_pending")
-                    for entry in queue.get(key, [])
-                )
-                if acknowledged or self._active_job is job or job.id in self._completed_ids:
-                    job.submitted = True
-                    log.warning("Recovered acknowledgement for Orchestrion job %s", job.id)
-                    if (
-                        self._owns_job(job)
-                        and self._waiting_job.peek() is None
-                        and self._active_job is not job
-                    ):
-                        self._waiting_job.set(job)
-                    return
-            except Exception:
-                log.exception("Could not verify Orchestrion submission %s", job.id)
+        except (NetworkError, asyncio.TimeoutError) as e:
+            if isinstance(e, NetworkError) and (message := request_error_message(e)):
+                self._submitted_jobs.pop(job.id, None)
+                raise RuntimeError(message) from e
+            if await self._acknowledged(job):
+                return
             self._submitted_jobs.pop(job.id, None)
             raise
         except BaseException:
             self._submitted_jobs.pop(job.id, None)
             raise
+
+    async def _acknowledged(self, job: JobInfo):
+        """The prompt request failed on the way back: check whether the server took the job."""
+        try:
+            queue = await self._get("queue", timeout=15)
+            history = await self._get(f"history/{job.id}", timeout=15)
+            acknowledged = job.id in history or any(
+                entry[1] == job.id
+                for key in ("queue_running", "queue_pending")
+                for entry in queue.get(key, [])
+            )
+            if acknowledged or self._active_job is job or job.id in self._completed_ids:
+                job.submitted = True
+                log.warning("Recovered acknowledgement for Orchestrion job %s", job.id)
+                if (
+                    self._owns_job(job)
+                    and self._waiting_job.peek() is None
+                    and self._active_job is not job
+                ):
+                    self._waiting_job.set(job)
+                return True
+        except Exception:
+            log.exception("Could not verify Orchestrion submission %s", job.id)
+        return False
 
     async def _start_job(self, job_id: str):
         next_job = self._waiting_job.peek()
@@ -444,7 +515,9 @@ class OrchestrionClient(ComfyClient):
         if not record:
             count = self._missing_checks.get(job.id, 0) + 1
             self._missing_checks[job.id] = count
-            if count < 3:
+            # Seedream: the site renders in the cloud first (20-60 s, longer when busy) and only
+            # then hands the graph to ComfyUI, until then the job is in neither queue nor history.
+            if count < (_seedream_missing_checks if _is_seedream(job) else 3):
                 return
         images = ImageCollection()
         outputs = record.get("outputs", {}) if status.get("status_str") != "error" else {}
@@ -490,7 +563,7 @@ class OrchestrionClient(ComfyClient):
             if status.get("status_str") == "error":
                 for kind, data in status.get("messages", []):
                     if kind == "execution_error":
-                        error = data.get("exception_message") or error
+                        error = seedream_error_message(data.get("exception_message") or error)
                     elif kind == "execution_interrupted":
                         await self._report(ClientEvent.interrupted, job.id)
                         return

@@ -851,6 +851,15 @@
     "Undo insertion": "Einfügen rückgängig machen",
     "Use this prompt": "Diesen Prompt verwenden",
     "Select an available model before asking Kadance": "Wählen Sie ein verfügbares Modell aus, bevor Sie Kadance fragen",
-    "Type to search styles": "Tippen, um Stile zu suchen"
+    "Type to search styles": "Tippen, um Stile zu suchen",
+    "Seedream needs a text prompt.": "Seedream benötigt einen Text-Prompt.",
+    "Seedream does not support tiled upscaling. Choose another style.": "Seedream unterstützt kein Kachel-Upscaling. Wählen Sie einen anderen Stil.",
+    "Seedream is not available in live mode. Choose another style.": "Seedream ist im Live-Modus nicht verfügbar. Wählen Sie einen anderen Stil.",
+    "Seedream declined the request: ": "Seedream hat die Anfrage abgelehnt: ",
+    "Seedream rejected the request.": "Seedream hat die Anfrage abgelehnt.",
+    "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream hat den Prompt nicht akzeptiert. Bitte formulieren Sie ihn um und versuchen Sie es erneut.",
+    "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut oder wählen Sie einen anderen Stil.",
+    "Not enough bleatbucks: {required} needed, balance {balance}.": "Nicht genug bleatbucks: {required} benötigt, Guthaben {balance}.",
+    "Not enough bleatbucks for this task.": "Nicht genug bleatbucks für diese Aufgabe."
   }
 }

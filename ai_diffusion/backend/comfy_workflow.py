@@ -1329,6 +1329,22 @@ class ComfyWorkflow:
         assert result is not None
         return result
 
+    def baron_seedream(
+        self, prompt: str, extent: Extent, seed: int, model: str, images: list[Output]
+    ):
+        # Each input image is a separate link to output 0 of an image loader node.
+        inputs = {f"image_{i + 1}": image for i, image in enumerate(images)}
+        return self.add(
+            "BaronSeedream",
+            1,
+            prompt=prompt,
+            width=extent.width,
+            height=extent.height,
+            seed=seed,
+            model=model,
+            **inputs,
+        )
+
     def send_image(self, image: Output):
         if self._run_mode is ComfyRunMode.runtime:
             return self.add("ETN_ReturnImage", 1, images=image)
