@@ -44,6 +44,7 @@ from .widget import (
     AdvancedSettingsWidget,
     ErrorBox,
     GenerateButton,
+    KadanceButton,
     LiveToggleButton,
     QueueButton,
     StrengthWidget,
@@ -122,6 +123,11 @@ class GenerationWidget(QWidget):
         self.queue_button = QueueButton(self)
         self.live_button = LiveToggleButton(self)
         self.live_button.clicked.connect(self.toggle_live)
+        # Baron: live mode is not offered (too heavy for the shared servers). The button and
+        # code stay for easy upstream merges; Kadance takes its place.
+        self.live_button.setVisible(False)
+        self.kadance_chat_button = KadanceButton(self)
+        self.kadance_chat_button.clicked.connect(self.show_kadance)
 
         self.strength_slider = StrengthWidget()
 
@@ -131,6 +137,7 @@ class GenerationWidget(QWidget):
         generate_layout.addWidget(self.queue_button)
         generate_layout.addSpacing(4)
         generate_layout.addWidget(self.live_button)
+        generate_layout.addWidget(self.kadance_chat_button)
 
         actions_layout = QVBoxLayout()
         actions_layout.addLayout(generate_layout)
@@ -268,6 +275,9 @@ class GenerationWidget(QWidget):
 
     def update_live(self):
         active = self.model.live.is_active
+        if active and self.live_button.isHidden():
+            self.model.live.is_active = False  # Baron: live mode is not offered
+            return
         self.live_button.setChecked(active)
         self.live_button.setIcon(theme.icon("pause" if active else "play"))
         self.generate_button.setEnabled(not active)

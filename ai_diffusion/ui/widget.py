@@ -1043,6 +1043,20 @@ class LiveToggleButton(QPushButton):
         return QSize(fm.horizontalAdvance(self.text()) + 12, 12 + int(1.3 * fm.height()))
 
 
+class KadanceButton(QPushButton):
+    """Baron: takes the place of the live toggle (live mode is not offered, see GenerationWidget)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setText(_("Kadance"))
+        self.setIcon(theme.icon("kadance"))
+        self.setToolTip(_("Chat with Kadance: improve the prompt using the canvas and references"))
+
+    def minimumSizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(fm.horizontalAdvance(self.text()) + 12, 12 + int(1.3 * fm.height()))
+
+
 class ErrorBox(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)

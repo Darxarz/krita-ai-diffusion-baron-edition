@@ -863,6 +863,8 @@
     "Not enough bleatbucks for this task.": "このタスクに必要な bleatbucks が不足しています。",
     "Seedream quality": "Seedream の品質",
     "Rendering size tier of the Seedream cloud model. The price depends on it.": "クラウドモデル Seedream が描画するサイズの段階。価格はこれで決まります。",
-    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream の品質: 結果をキャンバスに合わせる前にクラウドモデルが描画するサイズ。品質が高いほど高価になり、キャンバスのサイズは価格に影響しません。"
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream の品質: 結果をキャンバスに合わせる前にクラウドモデルが描画するサイズ。品質が高いほど高価になり、キャンバスのサイズは価格に影響しません。",
+    "Kadance": "Kadance",
+    "Chat with Kadance: improve the prompt using the canvas and references": "Kadance と対話: キャンバスと参照を使ってプロンプトを改善"
   }
 }

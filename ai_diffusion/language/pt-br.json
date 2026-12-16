@@ -863,6 +863,8 @@
     "Not enough bleatbucks for this task.": "Bleatbucks insuficientes para esta tarefa.",
     "Seedream quality": "Qualidade do Seedream",
     "Rendering size tier of the Seedream cloud model. The price depends on it.": "Nível de tamanho em que o modelo em nuvem Seedream desenha. O preço depende dele.",
-    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Qualidade do Seedream: o tamanho em que o modelo em nuvem desenha antes de o resultado ser ajustado à tela. Qualidade maior custa mais; o tamanho da tela não muda o preço."
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Qualidade do Seedream: o tamanho em que o modelo em nuvem desenha antes de o resultado ser ajustado à tela. Qualidade maior custa mais; o tamanho da tela não muda o preço.",
+    "Kadance": "Kadance",
+    "Chat with Kadance: improve the prompt using the canvas and references": "Conversar com o Kadance: melhorar o prompt usando a tela e as referências"
   }
 }

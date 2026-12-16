@@ -863,6 +863,8 @@
     "Not enough bleatbucks for this task.": "bleatbucks 不足，无法完成此任务。",
     "Seedream quality": "Seedream 质量",
     "Rendering size tier of the Seedream cloud model. The price depends on it.": "云端模型 Seedream 绘制时使用的尺寸档位。价格取决于此。",
-    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream 质量：云端模型在结果适配画布之前绘制的尺寸。质量越高越贵，画布尺寸不影响价格。"
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream 质量：云端模型在结果适配画布之前绘制的尺寸。质量越高越贵，画布尺寸不影响价格。",
+    "Kadance": "Kadance",
+    "Chat with Kadance: improve the prompt using the canvas and references": "与 Kadance 对话：结合画布和参考图改进提示词"
   }
 }

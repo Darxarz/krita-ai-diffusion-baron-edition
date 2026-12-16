@@ -863,6 +863,8 @@
     "Not enough bleatbucks for this task.": "Bleatbucks tidak cukup untuk tugas ini.",
     "Seedream quality": "Kualitas Seedream",
     "Rendering size tier of the Seedream cloud model. The price depends on it.": "Tingkat ukuran yang digunakan model cloud Seedream untuk menggambar. Harga bergantung padanya.",
-    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Kualitas Seedream: ukuran yang digunakan model cloud untuk menggambar sebelum hasilnya disesuaikan dengan kanvas. Kualitas lebih tinggi lebih mahal; ukuran kanvas tidak mengubah harga."
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Kualitas Seedream: ukuran yang digunakan model cloud untuk menggambar sebelum hasilnya disesuaikan dengan kanvas. Kualitas lebih tinggi lebih mahal; ukuran kanvas tidak mengubah harga.",
+    "Kadance": "Kadance",
+    "Chat with Kadance: improve the prompt using the canvas and references": "Mengobrol dengan Kadance: tingkatkan prompt menggunakan kanvas dan referensi"
   }
 }
