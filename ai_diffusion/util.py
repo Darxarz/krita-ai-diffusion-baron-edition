@@ -27,6 +27,36 @@ class PluginError(Exception):
     pass
 
 
+def _krita_resource_dir() -> Path | None:
+    try:
+        from krita import Krita
+
+        location = Krita.instance().getAppDataLocation()  # ty: ignore[missing-attribute]
+    except Exception:
+        return None
+    if not location:
+        return None
+    path = Path(location)
+    return path if path.is_dir() else None
+
+
+def _copy_user_settings(source: Path, target: Path):
+    """First start in a separate resource folder: take over settings, styles and presets.
+    The local server installation, database and logs stay where they are."""
+    import shutil
+
+    target.mkdir(parents=True)
+    for name in ("settings.json", "styles", "presets", "workflows", "tags"):
+        src = source / name
+        try:
+            if src.is_dir():
+                shutil.copytree(src, target / name)
+            elif src.is_file():
+                shutil.copy2(src, target / name)
+        except OSError:
+            pass
+
+
 def _get_user_data_dir() -> Path:
     import krita
 
@@ -37,6 +67,16 @@ def _get_user_data_dir() -> Path:
 
     try:
         dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+        resource_dir = _krita_resource_dir()
+        if resource_dir and resource_dir.resolve() != dir.resolve():
+            # Baron: Krita started with --resource-location keeps plugin data beside its
+            # resources, so Krita 6 with plugin 2.x can run next to Krita 5 with 1.x.
+            shared_dir = dir / "ai_diffusion"
+            dir = resource_dir / "ai_diffusion"
+            if not dir.exists() and (shared_dir / "settings.json").exists():
+                _copy_user_settings(shared_dir, dir)
+            dir.mkdir(exist_ok=True)
+            return dir
         if dir.exists() and "krita" in dir.name.lower():
             dir = dir / "ai_diffusion"
         else:
