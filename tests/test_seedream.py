@@ -208,3 +208,18 @@ def test_seedream_job_detection():
     assert _is_seedream(job)
     other = JobInfo("2", WorkflowInput(WorkflowKind.generate))
     assert not _is_seedream(other)
+
+
+def test_copied_settings_get_own_device_id(tmp_path):
+    import json
+
+    from ai_diffusion.util import _copy_user_settings
+
+    source = tmp_path / "krita5"
+    source.mkdir()
+    settings = {"orchestrion_device_id": "krita-shared", "orchestrion_url": "https://x"}
+    (source / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    _copy_user_settings(source, tmp_path / "krita6")
+    copied = json.loads((tmp_path / "krita6" / "settings.json").read_text(encoding="utf-8"))
+    assert "orchestrion_device_id" not in copied
+    assert copied["orchestrion_url"] == "https://x"

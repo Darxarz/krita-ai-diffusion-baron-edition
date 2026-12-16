@@ -55,6 +55,17 @@ def _copy_user_settings(source: Path, target: Path):
                 shutil.copy2(src, target / name)
         except OSError:
             pass
+    _forget_device_id(target / "settings.json")
+
+
+def _forget_device_id(settings_file: Path):
+    """The copy is a separate Krita: it must claim inbox pictures under its own device id."""
+    try:
+        data = json.loads(settings_file.read_text(encoding="utf-8"))
+        if data.pop("orchestrion_device_id", None) is not None:
+            settings_file.write_text(json.dumps(data, indent=4), encoding="utf-8")
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 def _get_user_data_dir() -> Path:

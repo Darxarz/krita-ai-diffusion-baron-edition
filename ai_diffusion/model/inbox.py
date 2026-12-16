@@ -10,6 +10,7 @@ from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
+from krita import Krita
 from PyQt6.QtCore import QByteArray, QObject, pyqtSignal
 
 from ..backend.client import resolve_arch
@@ -37,7 +38,12 @@ def device_id():
 
 
 def device_name():
-    return (platform.node() or "Krita")[:120]
+    name = platform.node() or "Krita"
+    # Baron: Krita 5 and Krita 6 can run side by side on one PC
+    major = str(getattr(Krita.instance(), "version", lambda: "")()).split(".")[0]
+    if major.isdigit():
+        name = f"{name} (Krita {major})"
+    return name[:120]
 
 
 def return_key(item_id: str, png: bytes):
