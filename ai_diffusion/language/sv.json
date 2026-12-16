@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream godtog inte prompten. Formulera om den och försök igen.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream är tillfälligt otillgängligt. Försök igen senare eller välj en annan stil.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "Inte tillräckligt med bleatbucks: {required} behövs, saldo {balance}.",
-    "Not enough bleatbucks for this task.": "Inte tillräckligt med bleatbucks för den här uppgiften."
+    "Not enough bleatbucks for this task.": "Inte tillräckligt med bleatbucks för den här uppgiften.",
+    "Seedream quality": "Seedream-kvalitet",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Storleksnivå som molnmodellen Seedream ritar i. Priset beror på den.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream-kvalitet: storleken molnmodellen ritar i innan resultatet anpassas till duken. Högre kvalitet kostar mer, dukens storlek påverkar inte priset."
   }
 }

@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream hat den Prompt nicht akzeptiert. Bitte formulieren Sie ihn um und versuchen Sie es erneut.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut oder wählen Sie einen anderen Stil.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "Nicht genug bleatbucks: {required} benötigt, Guthaben {balance}.",
-    "Not enough bleatbucks for this task.": "Nicht genug bleatbucks für diese Aufgabe."
+    "Not enough bleatbucks for this task.": "Nicht genug bleatbucks für diese Aufgabe.",
+    "Seedream quality": "Seedream-Qualität",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Größenstufe, in der das Cloud-Modell Seedream rendert. Der Preis hängt davon ab.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream-Qualität: die Größe, in der das Cloud-Modell zeichnet, bevor das Ergebnis an die Leinwand angepasst wird. Höhere Qualität kostet mehr, die Leinwandgröße ändert den Preis nicht."
   }
 }

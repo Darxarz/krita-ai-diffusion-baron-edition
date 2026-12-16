@@ -195,6 +195,13 @@ class Settings(QObject):
     _orchestrion_token = Setting(_("Orchestrion device credential"), "")
     orchestrion_device_id: str
     _orchestrion_device_id = Setting("Orchestrion inbox device id", "")
+    seedream_quality: str
+    _seedream_quality = Setting(
+        _("Seedream quality"),
+        "1.5K",
+        _("Rendering size tier of the Seedream cloud model. The price depends on it."),
+        items=["1.5K", "2K", "4K"],
+    )
     orchestrion_inbox_auto_open: bool
     _orchestrion_inbox_auto_open = Setting("Open pictures sent from the website", True)
 

@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream istemi kabul etmedi. Lütfen yeniden ifade edip tekrar deneyin.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream geçici olarak kullanılamıyor. Daha sonra tekrar deneyin veya başka bir stil seçin.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "Yetersiz bleatbucks: {required} gerekli, bakiye {balance}.",
-    "Not enough bleatbucks for this task.": "Bu görev için yeterli bleatbucks yok."
+    "Not enough bleatbucks for this task.": "Bu görev için yeterli bleatbucks yok.",
+    "Seedream quality": "Seedream kalitesi",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Bulut modeli Seedream'in çizdiği boyut kademesi. Fiyat buna bağlıdır.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream kalitesi: sonuç tuvale uydurulmadan önce bulut modelinin çizdiği boyut. Daha yüksek kalite daha pahalıdır; tuval boyutu fiyatı değiştirmez."
   }
 }

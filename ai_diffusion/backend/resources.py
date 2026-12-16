@@ -322,6 +322,9 @@ class Arch(Enum):
 seedream_node = "BaronSeedream"
 """Orchestrion cloud node for Seedream. Listed by /object_info only while the service is up."""
 seedream_max_images = 10
+seedream_qualities = ("1.5K", "2K", "4K")
+"""Rendering tier: the server picks the drawing size from it and the canvas aspect ratio,
+then resizes to the requested width/height. The price depends on the tier, not the canvas."""
 seedream_prompt_limit = 4000
 
 

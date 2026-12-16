@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream이 프롬프트를 받아들이지 않았습니다. 표현을 바꿔 다시 시도하세요.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream을 일시적으로 사용할 수 없습니다. 나중에 다시 시도하거나 다른 스타일을 선택하세요.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "bleatbucks가 부족합니다: 필요 {required}, 잔액 {balance}.",
-    "Not enough bleatbucks for this task.": "이 작업에 필요한 bleatbucks가 부족합니다."
+    "Not enough bleatbucks for this task.": "이 작업에 필요한 bleatbucks가 부족합니다.",
+    "Seedream quality": "Seedream 품질",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "클라우드 모델 Seedream이 그리는 크기 단계입니다. 가격은 이에 따라 달라집니다.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream 품질: 결과를 캔버스에 맞추기 전에 클라우드 모델이 그리는 크기입니다. 품질이 높을수록 비싸며, 캔버스 크기는 가격에 영향을 주지 않습니다."
   }
 }

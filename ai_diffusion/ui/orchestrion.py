@@ -35,6 +35,7 @@ from ..backend.orchestrion_client import (
     service_url,
 )
 from ..backend.orchestrion_inbox import InboxError, InboxItem
+from ..backend.resources import Arch, seedream_qualities
 from ..image import ImageFileFormat
 from ..localization import translate as _
 from ..model.connection import ConnectionState
@@ -431,6 +432,18 @@ class OrchestrionBar(QWidget):
         self.price.setWordWrap(True)
         self.price.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.price, 1)
+        self.quality = QComboBox(self)
+        for quality in seedream_qualities:
+            self.quality.addItem(quality, quality)
+        self.quality.setToolTip(
+            _(
+                "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price."
+            )
+        )
+        self.quality.setVisible(False)
+        self._sync_quality()
+        self.quality.currentIndexChanged.connect(self._change_quality)
+        layout.addWidget(self.quality)
         self.gallery = QPushButton(_("Models"), self)
         self.gallery.clicked.connect(self._open_gallery)
         layout.addWidget(self.gallery)
@@ -456,6 +469,19 @@ class OrchestrionBar(QWidget):
         if kind is JobKind.diffusion:  # report automatic opening problems once
             root.connection.inbox.failed.connect(self._schedule_inbox_failed)
         self._visibility()
+
+    def _sync_quality(self):
+        index = self.quality.findData(settings.seedream_quality)
+        if index >= 0 and index != self.quality.currentIndex():
+            self.quality.setCurrentIndex(index)
+
+    def _change_quality(self):
+        quality = self.quality.currentData()
+        if quality and quality != settings.seedream_quality:
+            settings.seedream_quality = quality
+            settings.save()
+            self._key = None
+            self._update()
 
     def _open_gallery(self):
         ModelGallery(self).exec()
@@ -570,6 +596,10 @@ class OrchestrionBar(QWidget):
         client = root.connection.client_if_connected
         if not isinstance(client, OrchestrionClient):
             return
+        seedream = self.kind is JobKind.diffusion and self.model.arch is Arch.seedream
+        self.quality.setVisible(seedream)
+        if seedream:
+            self._sync_quality()
         try:
             if self.kind is JobKind.diffusion:
                 work, *_unused = self.model._prepare_workflow(dryrun=True)
@@ -581,6 +611,7 @@ class OrchestrionBar(QWidget):
             key = (
                 work.kind,
                 work.models.checkpoint if work.models else "",
+                work.models.seedream_quality if work.models else "",
                 len(work.conditioning.control) if work.conditioning else 0,
                 str(work.images.extent) if work.images else "",
                 work.batch_count,

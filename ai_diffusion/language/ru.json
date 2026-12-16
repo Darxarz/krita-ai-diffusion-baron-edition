@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream не принял запрос. Переформулируйте его и попробуйте снова.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream временно недоступен. Попробуйте позже или выберите другой стиль.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "Не хватает беелетиков: нужно {required}, на счёте {balance}.",
-    "Not enough bleatbucks for this task.": "Не хватает беелетиков для этой задачи."
+    "Not enough bleatbucks for this task.": "Не хватает беелетиков для этой задачи.",
+    "Seedream quality": "Качество Seedream",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Размер, в котором облачная модель Seedream рисует картинку. От него зависит цена.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Качество Seedream: размер, в котором облачная модель рисует, прежде чем результат подгоняется под холст. Чем выше качество, тем дороже; размер холста на цену не влияет."
   }
 }

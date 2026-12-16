@@ -231,3 +231,18 @@ def test_seedream_style_visible_when_builtins_hidden(tmp_path):
     styles = Styles(Styles.default_builtin_folder, tmp_path)
     names = [s.filepath.name for s in styles.filtered(show_builtin=False)]
     assert names == ["seedream.json"]
+
+
+def test_seedream_quality_in_graph_and_quote():
+    client = seedream_client()
+    work = work_input(WorkflowKind.generate, conditioning=ConditioningInput("a fox"))
+    [(_, node)] = find(create(work, client.models).root, "BaronSeedream")
+    assert node["inputs"]["quality"] == "1.5K"  # default tier
+
+    work = work_input(WorkflowKind.generate, conditioning=ConditioningInput("a fox"))
+    assert work.models is not None
+    work.models.seedream_quality = "4K"
+    [(_, node)] = find(create(work, client.models).root, "BaronSeedream")
+    assert node["inputs"]["quality"] == "4K"
+    [(_, quote)] = find(estimate_prompt(work), "BaronSeedream")
+    assert quote["inputs"]["quality"] == "4K"

@@ -1330,7 +1330,13 @@ class ComfyWorkflow:
         return result
 
     def baron_seedream(
-        self, prompt: str, extent: Extent, seed: int, model: str, images: list[Output]
+        self,
+        prompt: str,
+        extent: Extent,
+        seed: int,
+        model: str,
+        quality: str,
+        images: list[Output],
     ):
         # Each input image is a separate link to output 0 of an image loader node.
         inputs = {f"image_{i + 1}": image for i, image in enumerate(images)}
@@ -1342,6 +1348,7 @@ class ComfyWorkflow:
             height=extent.height,
             seed=seed,
             model=model,
+            quality=quality,
             **inputs,
         )
 

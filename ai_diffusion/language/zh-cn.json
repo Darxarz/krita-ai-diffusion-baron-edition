@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream 未接受该提示词。请换一种说法后重试。",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream 暂时不可用。请稍后重试或选择其他风格。",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "bleatbucks 不足：需要 {required}，余额 {balance}。",
-    "Not enough bleatbucks for this task.": "bleatbucks 不足，无法完成此任务。"
+    "Not enough bleatbucks for this task.": "bleatbucks 不足，无法完成此任务。",
+    "Seedream quality": "Seedream 质量",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "云端模型 Seedream 绘制时使用的尺寸档位。价格取决于此。",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Seedream 质量：云端模型在结果适配画布之前绘制的尺寸。质量越高越贵，画布尺寸不影响价格。"
   }
 }

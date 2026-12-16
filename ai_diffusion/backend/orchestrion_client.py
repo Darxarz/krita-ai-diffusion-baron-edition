@@ -120,6 +120,7 @@ def estimate_seedream_prompt(work: WorkflowInput):
         "height": size.height,
         "seed": 0,
         "model": work.models.checkpoint if work.models else "seedream-5.5",
+        "quality": (work.models.seedream_quality if work.models else "") or "1.5K",
     }
     for i in range(count):
         node = str(i + 1)

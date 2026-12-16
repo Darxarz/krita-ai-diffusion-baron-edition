@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream tidak menerima prompt. Ubah kalimatnya lalu coba lagi.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream sementara tidak tersedia. Coba lagi nanti atau pilih gaya lain.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "Bleatbucks tidak cukup: perlu {required}, saldo {balance}.",
-    "Not enough bleatbucks for this task.": "Bleatbucks tidak cukup untuk tugas ini."
+    "Not enough bleatbucks for this task.": "Bleatbucks tidak cukup untuk tugas ini.",
+    "Seedream quality": "Kualitas Seedream",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Tingkat ukuran yang digunakan model cloud Seedream untuk menggambar. Harga bergantung padanya.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Kualitas Seedream: ukuran yang digunakan model cloud untuk menggambar sebelum hasilnya disesuaikan dengan kanvas. Kualitas lebih tinggi lebih mahal; ukuran kanvas tidak mengubah harga."
   }
 }

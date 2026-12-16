@@ -860,6 +860,9 @@
     "Seedream did not accept the prompt. Please rephrase it and try again.": "Seedream no ha acceptat el prompt. Reformula'l i torna-ho a provar.",
     "Seedream is temporarily unavailable. Try again later or choose another style.": "Seedream no està disponible temporalment. Torna-ho a provar més tard o tria un altre estil.",
     "Not enough bleatbucks: {required} needed, balance {balance}.": "No hi ha prou bleatbucks: se'n necessiten {required}, saldo {balance}.",
-    "Not enough bleatbucks for this task.": "No hi ha prou bleatbucks per a aquesta tasca."
+    "Not enough bleatbucks for this task.": "No hi ha prou bleatbucks per a aquesta tasca.",
+    "Seedream quality": "Qualitat de Seedream",
+    "Rendering size tier of the Seedream cloud model. The price depends on it.": "Nivell de mida en què dibuixa el model al núvol Seedream. El preu en depèn.",
+    "Seedream quality: the size the cloud model draws at before the result is fitted to the canvas. Higher quality costs more, the canvas size does not change the price.": "Qualitat de Seedream: la mida en què dibuixa el model al núvol abans d'ajustar el resultat al llenç. Més qualitat costa més; la mida del llenç no canvia el preu."
   }
 }

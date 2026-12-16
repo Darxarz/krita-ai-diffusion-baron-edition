@@ -2155,7 +2155,9 @@ def seedream(w: ComfyWorkflow, i: WorkflowInput):
 
     size = seedream_size(extent.input if edit else extent.target)
     seed = i.sampling.seed if i.sampling else 0
-    out = w.baron_seedream(prompt, size, seed, ensure(i.models).checkpoint, images)
+    models = ensure(i.models)
+    quality = models.seedream_quality or resources.seedream_qualities[0]
+    out = w.baron_seedream(prompt, size, seed, models.checkpoint, quality, images)
     if size != extent.target:
         out = w.scale_image(out, extent.target)
     if i.kind in (WorkflowKind.inpaint, WorkflowKind.refine_region):
@@ -2304,6 +2306,9 @@ def prepare(
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
+    if arch is Arch.seedream:
+        quality = settings.seedream_quality
+        i.models.seedream_quality = quality if quality in resources.seedream_qualities else "1.5K"
     if is_live and arch is Arch.seedream:
         # Every Seedream call is a paid cloud request; live updates would send one per stroke.
         raise ValueError(translate("Seedream is not available in live mode. Choose another style."))
