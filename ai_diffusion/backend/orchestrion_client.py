@@ -316,6 +316,7 @@ class OrchestrionClient(ComfyClient):
         self._submitted_jobs[job.id] = job
         try:
             await super()._run_job(job)
+            log.info("Orchestrion job %s submitted", job.id)
         except (NetworkError, asyncio.TimeoutError) as e:
             if isinstance(e, NetworkError) and (message := request_error_message(e)):
                 self._submitted_jobs.pop(job.id, None)

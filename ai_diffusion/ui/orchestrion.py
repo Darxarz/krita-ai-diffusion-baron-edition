@@ -580,6 +580,8 @@ class OrchestrionBar(QWidget):
             graph = estimate_prompt(work)
             key = (
                 work.kind,
+                work.models.checkpoint if work.models else "",
+                len(work.conditioning.control) if work.conditioning else 0,
                 str(work.images.extent) if work.images else "",
                 work.batch_count,
                 work.crop_upscale_extent,

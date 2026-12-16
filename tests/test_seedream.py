@@ -223,3 +223,11 @@ def test_copied_settings_get_own_device_id(tmp_path):
     copied = json.loads((tmp_path / "krita6" / "settings.json").read_text(encoding="utf-8"))
     assert "orchestrion_device_id" not in copied
     assert copied["orchestrion_url"] == "https://x"
+
+
+def test_seedream_style_visible_when_builtins_hidden(tmp_path):
+    from ai_diffusion.style import Styles
+
+    styles = Styles(Styles.default_builtin_folder, tmp_path)
+    names = [s.filepath.name for s in styles.filtered(show_builtin=False)]
+    assert names == ["seedream.json"]

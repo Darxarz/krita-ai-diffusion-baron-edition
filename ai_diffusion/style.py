@@ -296,6 +296,8 @@ def _map_sampler_preset(filepath: str | Path, name: str, steps: int, cfg: float)
 
 class Styles(QObject):
     default_builtin_folder = Path(__file__).parent / "styles"
+    # Baron: cloud models have no user-made styles, keep them reachable when built-ins are hidden.
+    always_visible = ("seedream.json",)
     default_user_folder = user_data_dir / "styles"
 
     _instance = None
@@ -371,7 +373,11 @@ class Styles(QObject):
     def filtered(self, show_builtin: bool | None = None):
         if show_builtin is None:
             show_builtin = settings.show_builtin_styles
-        return [s for s in self._list if show_builtin or not self.is_builtin(s)]
+        return [
+            s
+            for s in self._list
+            if show_builtin or not self.is_builtin(s) or s.filepath.name in self.always_visible
+        ]
 
     def is_builtin(self, style: Style):
         return style.filepath.is_relative_to(self.builtin_folder)

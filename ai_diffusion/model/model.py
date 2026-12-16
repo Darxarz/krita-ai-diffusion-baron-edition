@@ -303,6 +303,12 @@ class DocumentModel(QObject, ObservableProperties):
             conditioning.language = self.prompt_translation_language
         else:
             conditioning, job_regions, ref_layers = ConditioningInput("", ""), [], {}
+            if arch is Arch.seedream:  # priced per input image: count references without pixels
+                conditioning.control = [
+                    ControlInput(c.mode, DummyImage(Extent(64, 64)), c.strength)
+                    for c in self.control.all
+                    if c.is_supported and c.strength > 0
+                ]
 
         seed = self.seed if self.fixed_seed else workflow.generate_seed()
         conditioning.edit_reference = self.is_editing
