@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QMenu,
     QProgressBar,
+    QPushButton,
     QScrollArea,
     QToolButton,
     QVBoxLayout,
@@ -36,6 +37,8 @@ from .context import ContextWidget
 from .control import ControlListWidget
 from .history import PreviewReel
 from .live import LiveControls
+from .orchestrion import OrchestrionBar
+from .prompt_assistant import KadanceDialog
 from .region import RegionPromptWidget
 from .widget import (
     AdvancedSettingsWidget,
@@ -107,6 +110,10 @@ class GenerationWidget(QWidget):
         style_layout = QHBoxLayout()
         style_layout.addWidget(self.workspace_select)
         style_layout.addWidget(self.style_select)
+        self.kadance_button = QPushButton(_("Kadance…"), self)
+        self.kadance_button.setToolTip(_("Improve the prompt using the canvas and references"))
+        self.kadance_button.clicked.connect(self.show_kadance)
+        style_layout.addWidget(self.kadance_button)
         layout.addLayout(style_layout)
 
         self.context = ContextWidget(self)
@@ -133,6 +140,9 @@ class GenerationWidget(QWidget):
         ctx_layout.addWidget(self.context)
         ctx_layout.addLayout(actions_layout)
         layout.addLayout(ctx_layout)
+
+        self.orchestrion_bar = OrchestrionBar(JobKind.diffusion, self)
+        layout.addWidget(self.orchestrion_bar)
 
         self.progress_bar = ProgressBar(self)
         layout.addWidget(self.progress_bar)
@@ -243,6 +253,7 @@ class GenerationWidget(QWidget):
             self.control_list.model = model
             self.context.model = model
             self.generate_button.model = model
+            self.orchestrion_bar.model = model
             self.queue_button.model = model
             self.advanced_settings.model = model
             self.progress_bar.model = model
@@ -264,6 +275,10 @@ class GenerationWidget(QWidget):
         self.preview_reel.setVisible(settings.preview_reel_enabled and not active)
         self.live_controls.setVisible(active)
         self.advanced_settings.setVisible(not active)
+
+    def show_kadance(self):
+        dialog = KadanceDialog(self.model, self)
+        dialog.exec()
 
     _inpaint_text: ClassVar[dict[InpaintMode, str]] = {
         InpaintMode.automatic: _("Default (Auto-detect)"),
@@ -314,7 +329,7 @@ class GenerationWidget(QWidget):
         self.model.regions.create_region_group()
 
     def update_generate_options(self):
-        if not self.model.has_document:
+        if not self.model.has_document or not self.model.document.is_valid:
             return
 
         regions = self.model.regions

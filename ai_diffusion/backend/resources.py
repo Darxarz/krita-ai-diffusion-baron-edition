@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from enum import Enum
 from itertools import chain
@@ -93,6 +94,7 @@ class Arch(Enum):
     ernie = "ERNIE Image"
     krea2 = "Krea 2"
     moss = "Moss"
+    flux3 = "FLUX 3 Klein"
 
     auto = "Automatic"
     all = "All"
@@ -129,7 +131,9 @@ class Arch(Enum):
                 return Arch.qwen_e
         if string == "qwen-image":
             return Arch.qwen
-        if string == "qwen-image21":
+        if string in {"qwen-image21", "qwen-image-2.1", "qwen2"}:
+            return Arch.qwen2
+        if string == "unknown" and Arch.is_qwen21_filename(filename):
             return Arch.qwen2
         if string == "anima" or (string == "unknown" and "anima" in filename):
             return Arch.anima
@@ -139,9 +143,18 @@ class Arch(Enum):
             return Arch.ernie
         if string == "krea2":
             return Arch.krea2
-        if string == "moss-image":
+        if string in {"moss-image", "moss_image", "moss"}:
             return Arch.moss
+        if string in {"flux3-klein", "flux3_klein", "flux3"}:
+            return Arch.flux3
         return None
+
+    @staticmethod
+    def is_qwen21_filename(filename: str):
+        name = filename.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        return bool(re.match(r"qwen[-_]image[-_](?:2[._-]1|21)(?:[._-]|$)", name)) and not any(
+            part in name for part in ("vae", "controlnet", "_pe_", "-pe-")
+        )
 
     @staticmethod
     def from_checkpoint_name(checkpoint: str):
@@ -180,7 +193,16 @@ class Arch(Enum):
 
     @property
     def supports_regions(self):
-        return self in [Arch.sd15, Arch.sdxl, Arch.illu, Arch.illu_v, Arch.anima]
+        # MOSS-Image, FLUX 3: regions become a layout JSON prompt instead of attention masks
+        return self in [
+            Arch.sd15,
+            Arch.sdxl,
+            Arch.illu,
+            Arch.illu_v,
+            Arch.anima,
+            Arch.moss,
+            Arch.flux3,
+        ]
 
     @property
     def supports_lcm(self):
@@ -208,7 +230,7 @@ class Arch(Enum):
 
     @property
     def supports_edit(self):  # includes text-to-image models that can also edit
-        return self.is_edit or self.is_flux2 or self is Arch.qwen2
+        return self.is_edit or self.is_flux2 or self in [Arch.qwen2, Arch.krea2, Arch.flux3]
 
     @property
     def is_sdxl_like(self):
@@ -258,6 +280,8 @@ class Arch(Enum):
                 return ["qwen_3vl_4b"]
             case Arch.moss:
                 return ["qwen_35_9b"]
+            case Arch.flux3:
+                return ["qwen_3vl_4b"]
             case _:
                 raise ValueError(f"Unsupported architecture: {self}")
 
@@ -283,6 +307,7 @@ class Arch(Enum):
             Arch.ernie,
             Arch.krea2,
             Arch.moss,
+            Arch.flux3,
         ]
 
 
@@ -425,7 +450,9 @@ class ControlMode(Enum):
 
     def can_substitute_instruction(self, arch: Arch):
         """True if this control mode is covered by instruction-following edit models."""
-        if arch.is_flux2 or arch is Arch.qwen2:
+        if arch is Arch.krea2:
+            return self in [ControlMode.style, ControlMode.composition, ControlMode.face]
+        if arch.is_flux2 or arch in (Arch.qwen2, Arch.flux3):
             return self in [
                 ControlMode.style,
                 ControlMode.composition,
@@ -829,7 +856,8 @@ search_paths: dict[str, list[str]] = {
     resource_id(ResourceKind.text_encoder, Arch.all, "ministral"): ["ministral-3-3b", "ministral"],
     resource_id(ResourceKind.text_encoder, Arch.all, "qwen_3vl_4b"): ["qwen3vl_4b", "qwen_3vl_4b", "qwen3-vl-4b"],
     resource_id(ResourceKind.text_encoder, Arch.all, "qwen_3vl_8b"): ["qwen3vl_8b", "qwen_3vl_8b", "qwen3-vl-8b"],
-    resource_id(ResourceKind.text_encoder, Arch.all, "qwen_35_9b"): ["qwen35_9b", "qwen3.5_9b", "qwen3.5-9b", "qwen35-9b"],
+    # No bare "qwen3.5_9b": the Qwen Image 2.1 prompt enhancer on the Orchestrion server shares that prefix
+    resource_id(ResourceKind.text_encoder, Arch.all, "qwen_35_9b"): ["qwen3.5_9b_w4a8", "qwen3.5_9b_int8", "qwen3.5_9b_fp8", "qwen3.5_9b_bf16", "qwen3.5_9b_fp16", "qwen_3.5_9b", "qwen3.5-9b", "qwen35_9b", "qwen35-9b", "qwen_3_5_9b"],
     resource_id(ResourceKind.vae, Arch.sd15, "default"): ["vae-ft-mse-840000-ema"],
     resource_id(ResourceKind.vae, Arch.sdxl, "default"): ["sdxl_vae"],
     resource_id(ResourceKind.vae, Arch.illu, "default"): ["sdxl_vae"],
@@ -849,6 +877,7 @@ search_paths: dict[str, list[str]] = {
     resource_id(ResourceKind.vae, Arch.ernie, "default"): ["flux2"],
     resource_id(ResourceKind.vae, Arch.krea2, "default"): ["qwen_image"],
     resource_id(ResourceKind.vae, Arch.moss, "default"): ["flux2"],
+    resource_id(ResourceKind.vae, Arch.flux3, "default"): ["flux2"],
 }
 # fmt: on
 
@@ -890,6 +919,8 @@ required_resource_ids = {
     ResourceId(ResourceKind.vae, Arch.krea2, "default"),
     ResourceId(ResourceKind.text_encoder, Arch.moss, "qwen_35_9b"),
     ResourceId(ResourceKind.vae, Arch.moss, "default"),
+    ResourceId(ResourceKind.text_encoder, Arch.flux3, "qwen_3vl_4b"),
+    ResourceId(ResourceKind.vae, Arch.flux3, "default"),
 }
 
 recommended_resource_ids = [

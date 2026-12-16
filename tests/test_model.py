@@ -162,7 +162,7 @@ async def test_select_style(workflows_dir: Path):
 
         await asyncio.sleep(0)
         style_gen1 = make_style("generation1", Arch.sdxl)
-        style_gen2 = make_style("generation2", Arch.krea2)
+        style_gen2 = make_style("generation2", Arch.zimage)  # Baron: Krea 2 supports edit
         style_edit = make_style("edit", Arch.flux_k)
         style_both = make_style("both", Arch.flux2_4b)
 

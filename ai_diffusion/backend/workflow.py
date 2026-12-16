@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import math
 import random
+import re
 from copy import copy
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
@@ -19,7 +21,8 @@ from ..text import (
     strip_prompt_comments,
 )
 from ..util import ensure, median_or_zero, unique
-from . import resolution, resources
+from . import background, resolution, resources
+from .a1111 import apply_prompt_mode, validate_prompt_mode
 from .api import (
     CheckpointInput,
     ConditioningInput,
@@ -115,6 +118,18 @@ def _sampler_params(sampling: SamplingInput, extent: Extent, strength: float | N
     return params
 
 
+def _fix_qwen21_turbo(checkpoint: CheckpointInput, sampling: SamplingInput):
+    # Qwen Image 2.1 Turbo is distilled for a fixed 8-step schedule (upstream PR #2650)
+    if checkpoint.version is not Arch.qwen2 or "turbo" not in checkpoint.checkpoint.lower():
+        return
+    sampling.sampler = "euler"
+    sampling.scheduler = "qwen21_turbo"
+    if sampling.total_steps != 8:  # scale partial denoise onto the fixed 8-step schedule
+        ratio = sampling.start_step / max(1, sampling.total_steps)
+        sampling.start_step = min(7, round(8 * ratio))
+        sampling.total_steps = 8
+
+
 def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, models: ClientModels):
     arch = checkpoint.version
     model_info = models.checkpoints.get(checkpoint.checkpoint)
@@ -167,6 +182,8 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
                 clip = w.load_clip(te["qwen_3vl_8b"], type="qwen_image")
             case Arch.moss:
                 clip = w.load_clip(te["qwen_35_9b"], type="moss_image")
+            case Arch.flux3:
+                clip = w.load_clip(te["qwen_3vl_4b"], type="flux3")
             case _:
                 raise RuntimeError(f"No text encoder for model architecture {arch.name}")
 
@@ -182,8 +199,24 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
     if checkpoint.dynamic_caching and support_fbc:
         model = w.easy_cache(model, arch)
 
-    for lora in checkpoint.loras:
-        model, clip = w.load_lora(model, clip, lora.name, lora.strength, lora.strength)
+    for lora in (
+        sorted(checkpoint.loras, key=lambda l: not _is_krea_edit_lora(l.name))
+        if arch is Arch.krea2
+        else checkpoint.loras
+    ):
+        # MOSS: the quantized text encoder must not be patched. FLUX 3 LoRAs are model only.
+        if arch in (Arch.moss, Arch.flux3) or (
+            arch is Arch.krea2
+            and (_is_krea_edit_lora(lora.name) or "krea2_style_reference" in lora.name.lower())
+        ):
+            model = w.load_lora_model(model, lora.name, lora.strength)
+        else:
+            model, clip = w.load_lora(model, clip, lora.name, lora.strength, lora.strength)
+
+    if arch is Arch.moss:
+        # Recommended by the authors: skip single block 22 for the unconditional pass.
+        # MOSS has its shift baked in, ModelSampling* nodes must never be applied.
+        model = w.skip_layer_guidance_dit_simple(model, single_layers="22")
 
     if arch is Arch.sd3:
         model = w.model_sampling_sd3(model)
@@ -203,7 +236,11 @@ def load_checkpoint_with_lora(w: ComfyWorkflow, checkpoint: CheckpointInput, mod
     if arch.supports_attention_guidance and checkpoint.self_attention_guidance:
         model = w.apply_self_attention_guidance(model)
 
-    return model, Clip(clip, arch), vae
+    return (
+        model,
+        Clip(clip, arch, checkpoint.krea2_reference_mode, checkpoint.krea2_grounding_px),
+        vae,
+    )
 
 
 def vae_encode(w: ComfyWorkflow, vae: Output, image: Output, tiled: bool):
@@ -227,6 +264,64 @@ class ImageReshape(NamedTuple):
 
 
 no_reshape = ImageReshape(None, None)
+
+
+class LayoutBox(NamedTuple):
+    """Bounding box of a region mask in pixels of the image which is actually sampled."""
+
+    extent: Extent
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+    @staticmethod
+    def from_mask(mask: Image, reshape: Extent | ImageReshape = no_reshape):
+        """Applies the same crop and scale as `ImageOutput.load` to the mask's bounding box."""
+        bounds = mask.mask_bounds()
+        if bounds is None:
+            return None
+        if isinstance(reshape, Extent):
+            reshape = ImageReshape(reshape)
+        box = LayoutBox(
+            mask.extent, bounds.x, bounds.y, bounds.x + bounds.width, bounds.y + bounds.height
+        )
+        if reshape.crop is not None and box.extent == reshape.crop[0]:
+            box = box.crop(reshape.crop[1])
+        target = reshape.target_extent
+        if box is not None and target is not None and box.extent != target:
+            sx, sy = target.width / box.extent.width, target.height / box.extent.height
+            box = LayoutBox(target, box.x0 * sx, box.y0 * sy, box.x1 * sx, box.y1 * sy)
+        return box
+
+    def crop(self, bounds: Bounds):
+        """Box relative to `bounds` (eg. a tile), None if it lies outside."""
+        x0 = min(max(self.x0 - bounds.x, 0), bounds.width)
+        y0 = min(max(self.y0 - bounds.y, 0), bounds.height)
+        x1 = min(max(self.x1 - bounds.x, 0), bounds.width)
+        y1 = min(max(self.y1 - bounds.y, 0), bounds.height)
+        if x1 <= x0 or y1 <= y0:
+            return None
+        return LayoutBox(bounds.extent, x0, y0, x1, y1)
+
+    def to_grid(self, size=1000):
+        """[ymin, xmin, ymax, xmax] relative to the image on a 0..size grid, as Flux3LayoutPrompt."""
+        w, h = self.extent
+
+        def grid(value: float):
+            return max(0, min(size, round(value * size)))
+
+        return [grid(self.y0 / h), grid(self.x0 / w), grid(self.y1 / h), grid(self.x1 / w)]
+
+    def to_yxyx(self):
+        """Pixel edges around the box, origin at the image centre, as MOSSImageLayoutPrompt."""
+        w, h = self.extent
+        return [
+            math.floor(round(self.y0, 9)) - h // 2,
+            math.floor(round(self.x0, 9)) - w // 2,
+            math.ceil(round(self.y1, 9)) - h // 2,
+            math.ceil(round(self.x1, 9)) - w // 2,
+        ]
 
 
 class ImageOutput:
@@ -314,6 +409,8 @@ class Control:
 class Clip(NamedTuple):
     model: Output
     arch: Arch
+    reference_mode: str = "identity"
+    grounding_px: int = 768
 
 
 class TextPrompt:
@@ -368,6 +465,8 @@ class Region:
     loras: list[LoraInput] = field(default_factory=list)
     is_background: bool = False
     clip: Clip | None = None
+    # Set when the mask image is replaced by a workflow output (tiles)
+    layout_box: LayoutBox | None = None
 
     @staticmethod
     def from_input(i: RegionInput, index: int, language: str):
@@ -387,7 +486,7 @@ class Region:
             self.clip = clip
             if len(self.loras) > 0:
                 hooks = w.create_hook_lora([(lora.name, lora.strength) for lora in self.loras])
-                self.clip = Clip(w.set_clip_hooks(clip.model, hooks), clip.arch)
+                self.clip = clip._replace(model=w.set_clip_hooks(clip.model, hooks))
         return self.clip
 
     def encode_prompt(self, w: ComfyWorkflow, clip: Clip, style_prompt: str | None = None):
@@ -397,8 +496,22 @@ class Region:
         control = [copy(c) for c in self.control]
         loras = copy(self.loras)
         return Region(
-            self.mask, self.bounds, self.positive, control, loras, self.is_background, self.clip
+            self.mask,
+            self.bounds,
+            self.positive,
+            control,
+            loras,
+            self.is_background,
+            self.clip,
+            self.layout_box,
         )
+
+    def find_layout_box(self, shape: Extent | ImageReshape):
+        if self.layout_box is not None:
+            return self.layout_box
+        if self.mask.image is not None:
+            return LayoutBox.from_mask(self.mask.image, shape)
+        return None
 
 
 @dataclass
@@ -409,6 +522,9 @@ class Conditioning:
     regions: list[Region] = field(default_factory=list)
     style_prompt: str = ""
     edit_reference: bool = False
+    # MOSS-Image: regions are encoded as a layout JSON prompt instead of attention masks.
+    # Set by `apply_attention_mask` for the extent of each pass, not copied.
+    layout: TextPrompt | None = None
 
     @staticmethod
     def from_input(i: ConditioningInput, sampling: SamplingInput | None):
@@ -496,6 +612,20 @@ def apply_reference_conditioning(
             for extra_image in extra_images:
                 latent = vae_encode(w, vae, extra_image, tiled_vae)
                 prompt = add_ref(prompt, latent)
+        case Arch.flux3:
+            # The output latent comes from the canvas, ReferenceMultiLatent's empty latent is unused
+            refs = [input_image] if cond.edit_reference and input_image else []
+            refs += extra_images
+            if len(refs) > flux3_max_references:
+                raise RuntimeError(
+                    _("FLUX 3 Klein supports up to 10 reference images, including the canvas")
+                )
+            if cond.edit_reference and input_image:
+                # The canvas is scaled to the sampled extent already. Keep it at that size: an
+                # output larger than its reference drifts and loses the edit.
+                prompt = w.reference_multi_latent(prompt, vae, [input_image], megapixels=None)
+            if extra_images:
+                prompt = w.reference_multi_latent(prompt, vae, extra_images)
         case Arch.flux_k | Arch.qwen_e:
             if len(extra_images) > 0:
                 if cond.edit_reference and input_image:
@@ -510,6 +640,210 @@ def apply_reference_conditioning(
     return prompt, input_latent
 
 
+flux3_max_references = 10
+
+
+def _negative(w: ComfyWorkflow, cond: Conditioning, clip: Clip, positive: Output):
+    # FLUX 3 Klein is distilled: the unconditional is the zeroed positive, as in the reference
+    # workflows. References are added to both after this.
+    if clip.arch is Arch.flux3:
+        return w.conditioning_zero_out(positive)
+    return cond.negative.encode(w, clip) if cond.negative else positive
+
+
+def _edit_references(w: ComfyWorkflow, cond: Conditioning, image: Output | None, arch: Arch):
+    references = [image] if cond.edit_reference and image is not None else []
+    references += [
+        w.load_image(c.image.image, alpha=True)
+        if arch.supports_alpha and c.image.image is not None
+        else c.image.load(w)
+        for c in cond.all_control
+        if c.mode.is_ip_adapter
+    ]
+    return references
+
+
+def _is_krea_edit_lora(name: str):
+    filename = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return filename.startswith((
+        "krea2_identity_edit_v",
+        "krea2_general_edit_v2",
+    )) and filename.endswith(".safetensors")
+
+
+def _krea_edit_lora(checkpoint: CheckpointInput):
+    selected = [l for l in checkpoint.loras if _is_krea_edit_lora(l.name) and l.strength > 0]
+    if len(selected) != 1:
+        raise RuntimeError(
+            _("Krea 2 Edit requires exactly one enabled Identity or General Edit LoRA")
+        )
+    return selected[0]
+
+
+def _prepare_krea_edit(checkpoint: CheckpointInput, cond: ConditioningInput, models: ClientModels):
+    controls = cond.control + [c for r in cond.regions for c in r.control]
+    references = sum(c.mode.is_ip_adapter for c in controls) + int(cond.edit_reference)
+    if checkpoint.version is not Arch.krea2 or references == 0:
+        return False
+    if checkpoint.krea2_reference_mode not in ["identity", "identity_v2", "general_v2", "style"]:
+        raise RuntimeError(_("Unknown Krea 2 reference purpose"))
+    style_reference = checkpoint.krea2_reference_mode == "style"
+    max_references = 3 if style_reference else 2
+    if references > max_references:
+        raise RuntimeError(
+            _(
+                "Krea 2 {purpose} supports {count} references, including the source canvas",
+                purpose=_("Identity") if not style_reference else _("Style"),
+                count=max_references,
+            )
+        )
+    if cond.regions and any(r.loras for r in cond.regions):
+        raise RuntimeError(_("Krea 2 Edit currently supports global LoRAs; remove regional LoRAs"))
+    nodes = (
+        [
+            "TextEncodeQwenImageEditPlus",
+            "FluxKontextMultiReferenceLatentMethod",
+            "ModelSamplingFlux",
+        ]
+        if style_reference
+        else ["Krea2EditGroundedEncode", "Krea2EditModelPatch"]
+    )
+    for node in nodes:
+        if node not in models.node_inputs:
+            raise RuntimeError(
+                _("Krea 2 Edit requires the ComfyUI-Krea2Edit node {node}", node=node)
+            )
+    if style_reference:
+        if any(_is_krea_edit_lora(l.name) for l in checkpoint.loras):
+            raise RuntimeError(
+                _("Choose either Krea 2 Identity Edit or Style Reference LoRA for this workflow")
+            )
+        if not any(
+            "krea2_style_reference" in l.name.lower() and l.strength > 0 for l in checkpoint.loras
+        ):
+            found = next(
+                (
+                    name
+                    for name in models.loras
+                    if name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+                    == "krea2_style_reference.safetensors"
+                ),
+                None,
+            )
+            if not found:
+                raise RuntimeError(
+                    _("Krea 2 style references require krea2_style_reference.safetensors")
+                )
+            checkpoint.loras.append(LoraInput(found, 1.0))
+        return True
+    if any("krea2_style_reference" in l.name.lower() for l in checkpoint.loras):
+        raise RuntimeError(
+            _("Choose either Krea 2 Identity Edit or Style Reference LoRA for this workflow")
+        )
+    if not any(_is_krea_edit_lora(l.name) for l in checkpoint.loras):
+        if checkpoint.krea2_reference_mode in ("identity_v2", "general_v2"):
+            family = "general" if checkpoint.krea2_reference_mode == "general_v2" else "identity"
+            filenames = [
+                f"krea2_{family}_edit_v2{rank}.safetensors" for rank in ("_r128", "_r64", "")
+            ]
+        else:
+            filenames = [
+                "krea2_identity_edit_v1_2_r128.safetensors",
+                "krea2_identity_edit_v1_2_r64.safetensors",
+                "krea2_identity_edit_v1_2.safetensors",
+                "krea2_identity_edit_v1_1.safetensors",
+                "krea2_identity_edit_v1.safetensors",
+            ]
+        for filename in filenames:
+            found = next(
+                (
+                    name
+                    for name in models.loras
+                    if name.replace("\\", "/").rsplit("/", 1)[-1].lower() == filename
+                ),
+                None,
+            )
+            if found:
+                checkpoint.loras.append(LoraInput(found, 1.0))
+                break
+    selected = _krea_edit_lora(checkpoint)
+    filename = selected.name.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if checkpoint.krea2_reference_mode in ("identity_v2", "general_v2"):
+        family = "general" if checkpoint.krea2_reference_mode == "general_v2" else "identity"
+        if not filename.startswith(f"krea2_{family}_edit_v2"):
+            raise RuntimeError(
+                _("Choose a Krea 2 Edit LoRA matching the selected reference purpose")
+            )
+    if "_edit_v2" in filename:
+        if checkpoint.krea2_ref_position not in (
+            "auto",
+            "aligned (trained)",
+            "beside (right of target)",
+            "bag of features",
+        ):
+            raise RuntimeError(_("Unknown Krea 2 reference placement"))
+        inputs = models.node_inputs.inputs("Krea2EditModelPatch") or {}
+        if "ref_position" not in inputs or "ref_position_a" not in inputs:
+            raise RuntimeError(
+                _(
+                    "Krea 2 Edit V2 requires ComfyUI-Krea2Edit 2.0 or newer; update the nodes and restart ComfyUI"
+                )
+            )
+    return True
+
+
+def apply_krea_edit(
+    w: ComfyWorkflow,
+    model: Output,
+    checkpoint: CheckpointInput,
+    cond: Conditioning,
+    vae: Output,
+    target_latent: Output,
+    extent: Extent,
+    image: Output | None = None,
+):
+    if checkpoint.version is not Arch.krea2:
+        return model
+    refs = _edit_references(w, cond, image, Arch.krea2)
+    if not refs:
+        return model
+    if checkpoint.krea2_reference_mode == "style":
+        return w.add(
+            "ModelSamplingFlux",
+            1,
+            model=model,
+            max_shift=1.15,
+            base_shift=0.5,
+            width=extent.width,
+            height=extent.height,
+        )
+    if len(refs) > 2:
+        raise RuntimeError(
+            _("Krea 2 Identity Edit supports two references, including the source canvas")
+        )
+    lora = _krea_edit_lora(checkpoint)
+    fit = (
+        "fit"
+        if any(version in lora.name.lower() for version in ("v1_2", "_edit_v2"))
+        else "crop (legacy)"
+    )
+    boost = max(0.0, min(checkpoint.krea2_ref_boost, 10.0))
+    if not cond.edit_reference:
+        boost = min(boost, 1.0)
+    positions = None
+    if "_edit_v2" in lora.name.lower():
+        identity = "identity_edit_v2" in lora.name.lower()
+        position = checkpoint.krea2_ref_position
+        if position == "auto":
+            position = (
+                "beside (right of target)"
+                if identity and (len(refs) == 2 or not cond.edit_reference)
+                else "aligned (trained)"
+            )
+        positions = (position, "aligned (trained)")
+    return w.patch_krea2_edit(model, vae, refs, target_latent, fit, boost, positions)
+
+
 def encode_prompt(
     w: ComfyWorkflow,
     cond: Conditioning,
@@ -518,23 +852,63 @@ def encode_prompt(
     regions: Output | None,
     image: Output | None = None,
     tiled_vae: bool = False,
+    use_empty_latent: bool = False,
 ):
     """Runs text and image encoder (VLM) to produce embeddings from prompt and reference images.
     Returns positive/negative conditioning, and sometimes the VAE-encoded `image` for reuse.
     """
     arch = clip.arch
-    ref_images = [image] if cond.edit_reference and image is not None else []
-    ref_images += [c.image.load(w) for c in cond.all_control if c.mode.is_ip_adapter]
+    ref_images = _edit_references(w, cond, image, arch)
+    if arch is Arch.krea2 and ref_images:
+        if clip.reference_mode == "style":
+            if len(ref_images) > 3:
+                raise RuntimeError(
+                    _("Krea 2 style reference supports three images, including the source canvas")
+                )
+            positive = w.text_encode_qwen_image_edit_plus(
+                clip.model, vae, ref_images, cond.positive.prepare(w, cond.style_prompt)
+            )
+            positive = w.add(
+                "FluxKontextMultiReferenceLatentMethod",
+                1,
+                conditioning=positive,
+                reference_latents_method="index_timestep_zero",
+            )
+            return ConditioningOutput(positive, w.conditioning_zero_out(positive)), None
+        if len(ref_images) > 2:
+            raise RuntimeError(
+                _("Krea 2 Identity Edit supports two references, including the source canvas")
+            )
+        if cond.regions and any(r.loras for r in cond.regions):
+            raise RuntimeError(
+                _("Krea 2 Edit currently supports global LoRAs; remove regional LoRAs")
+            )
+        positive = cond.positive.prepare(w, cond.style_prompt)
+        # The trained unconditional is the empty instruction with the same images.
+        prompt = ConditioningOutput(
+            w.text_encode_krea2_edit(clip.model, ref_images, positive, clip.grounding_px),
+            w.text_encode_krea2_edit(clip.model, ref_images, "", clip.grounding_px),
+        )
+        return prompt, None
+
+    if cond.layout is not None:
+        positive = cond.layout.encode(w, clip, None, ref_images)
+        negative = _negative(w, cond, clip, positive)
+        prompt = ConditioningOutput(positive, negative)
+        return apply_reference_conditioning(w, prompt, image, cond, vae, arch, tiled_vae)
 
     if len(cond.regions) <= 1 or all(len(r.loras) == 0 for r in cond.regions):
         if arch is Arch.qwen2:
             positive = cond.positive.prepare(w, cond.style_prompt)
             negative = cond.negative.prepare(w) if cond.negative else ""
-            prompt = w.text_encode_qwen2(clip.model, vae, ref_images, positive, negative)
-            return prompt, None  # note: latent returned by this node is always noise/empty
+            prompt, latent = w.text_encode_qwen2(clip.model, vae, ref_images, positive, negative)
+            # The empty latent matches the first reference. Partial denoise and masked
+            # edits still need the actual input latent to preserve unchanged content.
+            use_latent = use_empty_latent and cond.edit_reference and image is not None
+            return prompt, latent if use_latent else None
         else:
             positive = cond.positive.encode(w, clip, cond.style_prompt, ref_images)
-            negative = cond.negative.encode(w, clip) if cond.negative else positive
+            negative = _negative(w, cond, clip, positive)
             prompt = ConditioningOutput(positive, negative)
             return apply_reference_conditioning(w, prompt, image, cond, vae, arch, tiled_vae)
 
@@ -575,6 +949,13 @@ def apply_attention_mask(
         cond.control += region.control
         return model, None
 
+    if clip.arch is Arch.moss:
+        cond.layout = moss_layout_prompt(cond, shape)
+        return model, None
+    if clip.arch is Arch.flux3:
+        cond.layout = flux3_layout_prompt(cond, shape)
+        return model, None
+
     bottom_region = cond.regions[0]
     if bottom_region.is_background:
         regions = w.background_region(bottom_region.encode_prompt(w, clip, cond.style_prompt))
@@ -590,6 +971,124 @@ def apply_attention_mask(
 
     model = w.attention_mask(model, regions)
     return model, regions
+
+
+_layout_label_prefix = re.compile(r"^\s*(character|object|text)\s*:\s*", re.IGNORECASE)
+_layout_quote = re.compile(r'"([^"]+)"|“([^”]+)”|«([^»]+)»')
+
+
+def _region_caption(region_prompt: str, global_prompt: str):
+    # Regions created in Krita have the global prompt appended, it is in the summary already
+    caption, global_prompt = region_prompt.strip(), global_prompt.strip()
+    if global_prompt:
+        if caption == global_prompt:
+            return ""  # background
+        if caption.endswith(f", {global_prompt}"):
+            caption = caption[: -len(global_prompt) - 2]
+    return caption.strip()
+
+
+_layout_side = re.compile(
+    r"\b(?:(?:on|to|at|in)\s+the\s+)?(?:far\s+)?(?:left|right)"
+    r"(?!\s+(?:hand|arm|leg|foot|eye|ear|shoulder|wing|horn|cheek)s?\b)(?:\s+side)?"
+    r"(?:\s+(?:of|in)\s+the\s+(?:frame|image|picture|scene))?\b|\b(?:слева|справа)\b",
+    re.IGNORECASE,
+)
+
+
+def _layout_label(caption: str):
+    """Label from an optional "character:"/"object:"/"text:" prefix. Without one, "object" if the
+    caption quotes text (a sign, a label), otherwise "character"."""
+    if match := _layout_label_prefix.match(caption):
+        return match[1].lower(), caption[match.end() :].strip()
+    return ("object" if _layout_quote.search(caption) else "character"), caption
+
+
+def _layout_position(box: LayoutBox):
+    center = (box.x0 + box.x1) / 2 / box.extent.width
+    if center < 1 / 3:
+        return "on the left of the frame"
+    if center > 2 / 3:
+        return "on the right of the frame"
+    return "in the center"
+
+
+def _with_position(caption: str, position: str):
+    # MOSS swaps characters which are placed by words, the box decides
+    caption = _layout_side.sub("", caption)
+    caption = re.sub(r"\s+([,.;])", r"\1", re.sub(r"\s{2,}", " ", caption))
+    caption = re.sub(r"([,;])(?:\s*[,;])+", r"\1", caption).strip(" ,;:.")
+    return f"{caption}, {position}" if caption else position
+
+
+def moss_layout_items(caption: str, bbox: list[int], position=""):
+    """One layout item per region, labeled by an optional "character:"/"object:"/"text:" prefix.
+    Quoted text in the caption becomes an additional "text" item with the same box.
+    A `position` replaces left/right words in character captions."""
+    label, caption = _layout_label(caption)
+    texts = [next(g for g in m.groups() if g is not None) for m in _layout_quote.finditer(caption)]
+    texts = [t.strip() for t in texts if t.strip()]
+    items: list[dict[str, Any]] = []
+    if label == "character" and position:
+        items.append({"label": label, "caption": _with_position(caption, position), "bbox": bbox})
+    elif label != "text":
+        items.append({"label": label, "caption": caption, "bbox": bbox})
+    elif not texts:
+        texts = [caption]
+    for text in texts:
+        items.append({"label": "text", "caption": caption, "text": text, "bbox": bbox})
+    return items
+
+
+def moss_layout_prompt(cond: Conditioning, shape: Extent | ImageReshape = no_reshape):
+    """MOSS-Image layout prompt: the global prompt as summary, and an item with the bounding box of
+    each region mask, in pixels of the sampled image. Like ComfyUI's MOSSImageLayoutPrompt node.
+    With two or more characters their captions get the position of the box."""
+    summary = merge_prompt(cond.positive.text, cond.style_prompt).strip()
+    regions: list[tuple[str, LayoutBox]] = []
+    for region in cond.regions:
+        caption = _region_caption(region.positive.text, cond.positive.text)
+        box = region.find_layout_box(shape) if caption else None
+        if box is None:
+            continue
+        if region.loras:
+            raise RuntimeError(_("MOSS-Image regions do not support LoRAs, use global LoRAs"))
+        regions.append((caption, box))
+    characters = sum(1 for caption, _box in regions if _layout_label(caption)[0] == "character")
+    items: list[dict[str, Any]] = []
+    for caption, box in regions:
+        position = _layout_position(box) if characters >= 2 else ""
+        items += moss_layout_items(caption, box.to_yxyx(), position)
+    if not items:
+        return TextPrompt(summary, "")
+    layout = {
+        "summary": {"caption": summary},
+        "items": items,
+        "bbox_coord_space": "abs_centralized",
+        "bbox_format": "yxyx",
+    }
+    return TextPrompt(json.dumps(layout, ensure_ascii=False, separators=(",", ":")), "")
+
+
+def flux3_layout_prompt(cond: Conditioning, shape: Extent | ImageReshape = no_reshape):
+    """FLUX 3 layout prompt: the global prompt followed by a table with the bounding box of each
+    region mask on a 0-1000 grid, as ComfyUI's CreateBoundingBoxes + Flux3LayoutPrompt build it.
+    The prompt can cite the boxes as <obj_1>, <obj_2>... in region order (bottom layer first)."""
+    prompt = merge_prompt(cond.positive.text, cond.style_prompt)
+    rows: list[dict[str, Any]] = []
+    for region in cond.regions:
+        caption = _region_caption(region.positive.text, cond.positive.text)
+        box = region.find_layout_box(shape) if caption else None
+        if box is None:
+            continue
+        if region.loras:
+            raise RuntimeError(_("FLUX 3 Klein regions do not support LoRAs, use global LoRAs"))
+        if match := _layout_label_prefix.match(caption):  # accept the MOSS label syntax
+            caption = caption[match.end() :].strip()
+        rows.append({"id": f"obj_{len(rows) + 1}", "bbox": box.to_grid(), "desc": caption})
+    if not rows:
+        return TextPrompt(prompt, "")
+    return TextPrompt(f"{prompt.rstrip()} {json.dumps(rows, ensure_ascii=False)}", "")
 
 
 def apply_control(
@@ -778,14 +1277,14 @@ def scale(
     if mode is ScaleMode.none:
         return image
     elif mode is ScaleMode.resize:
-        return w.scale_image(image, target)
+        return w.scale_image(image, target, preserve_alpha=models.arch.supports_alpha)
     else:
         assert mode is ScaleMode.upscale_fast
         ratio = target.pixel_count / extent.pixel_count
         factor = math.sqrt(ratio)
         upscale_model = w.load_upscale_model(models.upscale[UpscalerName.fast_x(factor)])
-        image = w.upscale_image(upscale_model, image)
-        return w.scale_image(image, target)
+        image = w.upscale_image(upscale_model, image, preserve_alpha=models.arch.supports_alpha)
+        return w.scale_image(image, target, preserve_alpha=models.arch.supports_alpha)
 
 
 def scale_to_initial(
@@ -804,6 +1303,11 @@ def scale_to_target(extent: ScaledExtent, w: ComfyWorkflow, image: Output, model
     return scale(extent.desired, extent.target, extent.target_scaling, w, image, models)
 
 
+def hires_strength(arch: Arch):
+    """Denoise strength of the refinement pass after upscaling."""
+    return 0.3 if arch is Arch.flux3 else 0.4
+
+
 def scale_refine_and_decode(
     extent: ScaledExtent,
     w: ComfyWorkflow,
@@ -815,10 +1319,12 @@ def scale_refine_and_decode(
     vae: Output,
     models: ModelDict,
     tiled_vae: bool,
+    prompt: ConditioningOutput | None = None,
 ):
     """Handles scaling images from `initial` to `desired` resolution.
     If it is a substantial upscale, runs a high-res SD refinement pass.
-    Takes latent as input and returns a decoded image."""
+    Takes latent as input and returns a decoded image.
+    FLUX 3 reuses `prompt`, the conditioning of the first pass, with the same references."""
 
     arch = models.arch
     mode = extent.refinement_scaling
@@ -826,21 +1332,30 @@ def scale_refine_and_decode(
         decoded = vae_decode(w, vae, latent, tiled_vae)
         return scale(extent.initial, extent.desired, mode, w, decoded, models)
 
-    model, regions = apply_attention_mask(w, model, cond, clip, extent.desired)
-    model = apply_regional_ip_adapter(w, model, cond.regions, extent.desired, models)
+    reuse_prompt = arch is Arch.flux3 and prompt is not None
+    regions = None
+    if not reuse_prompt:
+        model, regions = apply_attention_mask(w, model, cond, clip, extent.desired)
+        model = apply_regional_ip_adapter(w, model, cond.regions, extent.desired, models)
 
     factor = Extent.ratio(extent.desired, extent.initial)
     upscaler = models.upscale[UpscalerName.fast_x(factor)]
 
     upscale_model = w.load_upscale_model(upscaler)
     decoded = vae_decode(w, vae, latent, tiled_vae)
-    upscale = w.upscale_image(upscale_model, decoded)
-    upscale = w.scale_image(upscale, extent.desired)
-    params = _sampler_params(sampling, extent.desired, strength=0.4)
+    upscale = w.upscale_image(upscale_model, decoded, preserve_alpha=arch.supports_alpha)
+    upscale = w.scale_image(upscale, extent.desired, preserve_alpha=arch.supports_alpha)
+    params = _sampler_params(sampling, extent.desired, strength=hires_strength(arch))
 
-    prompt, new_latent = encode_prompt(w, cond, clip, vae, regions, upscale, tiled_vae)
-    new_latent = new_latent or vae_encode(w, vae, upscale, tiled_vae)
-    model, prompt = apply_control(w, model, prompt, cond.all_control, extent.desired, vae, models)
+    if reuse_prompt:
+        assert prompt is not None
+        new_latent = vae_encode(w, vae, upscale, tiled_vae)
+    else:
+        prompt, new_latent = encode_prompt(w, cond, clip, vae, regions, upscale, tiled_vae)
+        new_latent = new_latent or vae_encode(w, vae, upscale, tiled_vae)
+        model, prompt = apply_control(
+            w, model, prompt, cond.all_control, extent.desired, vae, models
+        )
     result = w.sampler_custom_advanced(model, prompt, new_latent, arch, **params)
     return vae_decode(w, vae, result, tiled_vae)
 
@@ -875,10 +1390,21 @@ def generate(
     latent = w.empty_latent_image(extent.initial, models.arch, misc.batch_count)
     prompt, _ = encode_prompt(w, cond, clip, vae, regions, None, checkpoint.tiled_vae)
     model, prompt = apply_control(w, model, prompt, cond.all_control, extent.initial, vae, models)
+    model = apply_krea_edit(w, model, checkpoint, cond, vae, latent, extent.initial)
     sample_params = _sampler_params(sampling, extent.initial)
     out_latent = w.sampler_custom_advanced(model, prompt, latent, models.arch, **sample_params)
     out_image = scale_refine_and_decode(
-        extent, w, cond, sampling, out_latent, model_orig, clip, vae, models, checkpoint.tiled_vae
+        extent,
+        w,
+        cond,
+        sampling,
+        out_latent,
+        model_orig,
+        clip,
+        vae,
+        models,
+        checkpoint.tiled_vae,
+        prompt,
     )
     out_image = w.nsfw_filter(out_image, sensitivity=misc.nsfw_filter)
     out_image = scale_to_target(extent, w, out_image, models)
@@ -922,8 +1448,8 @@ def apply_grow_feather(w: ComfyWorkflow, mask: Output, inpaint: InpaintParams):
 
 
 def denoise_to_compositing_mask(w: ComfyWorkflow, mask: Output, inpaint: InpaintParams):
-    mask = w.threshold_mask(mask, 0.0)
     if inpaint.blend > 0:
+        mask = w.threshold_mask(mask, 0.0)
         mask = w.shrink_mask(mask, inpaint.blend // 2, inpaint.blend)
     return mask
 
@@ -1072,6 +1598,9 @@ def inpaint(
         inpaint_model = model
 
     latent = w.batch_latent(latent, misc.batch_count)
+    inpaint_model = apply_krea_edit(
+        w, inpaint_model, checkpoint, cond_base, vae, latent, extent.initial, in_image
+    )
     sampler_params = _sampler_params(sampling, extent.initial)
     out_latent = w.sampler_custom_advanced(
         inpaint_model, prompt, latent, models.arch, **sampler_params
@@ -1084,13 +1613,17 @@ def inpaint(
         upscale_mask = cropped_mask
         if crop_upscale_extent != target_bounds.extent:
             upscale_mask = w.scale_mask(cropped_mask, crop_upscale_extent)
-        sampler_params = _sampler_params(sampling, upscale_extent.desired, strength=0.4)
+        sampler_params = _sampler_params(
+            sampling, upscale_extent.desired, strength=hires_strength(models.arch)
+        )
         upscale_model = w.load_upscale_model(upscaler)
         upscale = vae_decode(w, vae, out_latent, checkpoint.tiled_vae)
         upscale = w.crop_image(upscale, initial_bounds)
         upscale = ensure_minimum_extent(w, upscale, initial_bounds.extent, 32)
-        upscale = w.upscale_image(upscale_model, upscale)
-        upscale = w.scale_image(upscale, upscale_extent.desired)
+        upscale = w.upscale_image(upscale_model, upscale, preserve_alpha=models.arch.supports_alpha)
+        upscale = w.scale_image(
+            upscale, upscale_extent.desired, preserve_alpha=models.arch.supports_alpha
+        )
         latent = vae_encode(w, vae, upscale, checkpoint.tiled_vae)
         latent = w.set_latent_noise_mask(latent, upscale_mask)
 
@@ -1112,7 +1645,13 @@ def inpaint(
         )
         out_image = vae_decode(w, vae, out_latent, checkpoint.tiled_vae)
         input_cropped = w.crop_image(in_image, initial_bounds)
-        out_image = w.color_match(out_image, input_cropped, upscale_mask, misc.color_match)
+        out_image = w.color_match(
+            out_image,
+            input_cropped,
+            upscale_mask,
+            misc.color_match,
+            preserve_alpha=models.arch.supports_alpha,
+        )
         out_image = scale_to_target(upscale_extent, w, out_image, models)
     else:
         desired_bounds = extent.convert(target_bounds, "target", "desired")
@@ -1121,7 +1660,13 @@ def inpaint(
             desired_extent, desired_extent, desired_extent, target_bounds.extent
         )
         out_image = vae_decode(w, vae, out_latent, checkpoint.tiled_vae)
-        out_image = w.color_match(out_image, in_image, inpaint_mask, misc.color_match)
+        out_image = w.color_match(
+            out_image,
+            in_image,
+            inpaint_mask,
+            misc.color_match,
+            preserve_alpha=models.arch.supports_alpha,
+        )
         out_image = scale(
             extent.initial, extent.desired, extent.refinement_scaling, w, out_image, models
         )
@@ -1130,7 +1675,9 @@ def inpaint(
 
     out_image = w.nsfw_filter(out_image, sensitivity=misc.nsfw_filter)
     compositing_mask = denoise_to_compositing_mask(w, cropped_mask, params)
-    out_masked = w.apply_mask(out_image, compositing_mask)
+    out_masked = w.apply_mask(
+        out_image, compositing_mask, preserve_alpha=models.arch.supports_alpha
+    )
     w.send_image(out_masked)
     return w
 
@@ -1147,17 +1694,46 @@ def refine(
 ):
     model, clip, vae = load_checkpoint_with_lora(w, checkpoint, models.all)
     model = apply_ip_adapter(w, model, cond.control, models)
+    model_orig = copy(model)
     model, regions = apply_attention_mask(w, model, cond, clip, extent.initial)
     model = apply_regional_ip_adapter(w, model, cond.regions, extent.initial, models)
     in_image = w.load_image(image, alpha=models.arch.supports_alpha)
     in_image = scale_to_initial(extent, w, in_image, models)
-    prompt, latent = encode_prompt(w, cond, clip, vae, regions, in_image, checkpoint.tiled_vae)
+    prompt, latent = encode_prompt(
+        w,
+        cond,
+        clip,
+        vae,
+        regions,
+        in_image,
+        checkpoint.tiled_vae,
+        use_empty_latent=sampling.start_step == 0,
+    )
+    if models.arch is Arch.krea2 and cond.edit_reference and sampling.start_step == 0:
+        latent = w.empty_latent_image(extent.desired, models.arch, misc.batch_count)
     latent = latent or vae_encode(w, vae, in_image, checkpoint.tiled_vae)
     latent_batch = w.batch_latent(latent, misc.batch_count)
-    model, prompt = apply_control(w, model, prompt, cond.all_control, extent.desired, vae, models)
-    sampler_params = _sampler_params(sampling, extent.desired)
+    # The initial extent equals desired unless 2 passes are used (FLUX 3 on large canvases)
+    model, prompt = apply_control(w, model, prompt, cond.all_control, extent.initial, vae, models)
+    model = apply_krea_edit(w, model, checkpoint, cond, vae, latent_batch, extent.initial, in_image)
+    sampler_params = _sampler_params(sampling, extent.initial)
     sampler = w.sampler_custom_advanced(model, prompt, latent_batch, models.arch, **sampler_params)
-    out_image = vae_decode(w, vae, sampler, checkpoint.tiled_vae)
+    if extent.refinement_scaling in [ScaleMode.upscale_small, ScaleMode.upscale_quality]:
+        out_image = scale_refine_and_decode(
+            extent,
+            w,
+            cond,
+            sampling,
+            sampler,
+            model_orig,
+            clip,
+            vae,
+            models,
+            checkpoint.tiled_vae,
+            prompt,
+        )
+    else:
+        out_image = vae_decode(w, vae, sampler, checkpoint.tiled_vae)
     out_image = w.nsfw_filter(out_image, sensitivity=misc.nsfw_filter)
     out_image = scale_to_target(extent, w, out_image, models)
     w.send_image(out_image)
@@ -1206,21 +1782,42 @@ def refine_region(
         inpaint_model = model
 
     latent = w.batch_latent(latent, misc.batch_count)
+    inpaint_model = apply_krea_edit(
+        w, inpaint_model, checkpoint, cond, vae, latent, extent.initial, in_image
+    )
     sampler_params = _sampler_params(sampling, extent.initial)
     out_latent = w.sampler_custom_advanced(
         inpaint_model, prompt, latent, models.arch, **sampler_params
     )
     out_image = scale_refine_and_decode(
-        extent, w, cond, sampling, out_latent, model_orig, clip, vae, models, checkpoint.tiled_vae
+        extent,
+        w,
+        cond,
+        sampling,
+        out_latent,
+        model_orig,
+        clip,
+        vae,
+        models,
+        checkpoint.tiled_vae,
+        prompt,
     )
-    out_image = w.color_match(out_image, in_image, initial_mask, misc.color_match)
+    out_image = w.color_match(
+        out_image,
+        in_image,
+        initial_mask,
+        misc.color_match,
+        preserve_alpha=models.arch.supports_alpha,
+    )
     out_image = w.nsfw_filter(out_image, sensitivity=misc.nsfw_filter)
     out_image = scale_to_target(extent, w, out_image, models)
     if extent.target != inpaint.target_bounds.extent:
         out_image = w.crop_image(out_image, inpaint.target_bounds)
         in_mask = w.crop_mask(in_mask, inpaint.target_bounds)
     compositing_mask = denoise_to_compositing_mask(w, in_mask, inpaint)
-    out_masked = w.apply_mask(out_image, compositing_mask)
+    out_masked = w.apply_mask(
+        out_image, compositing_mask, preserve_alpha=models.arch.supports_alpha
+    )
     w.send_image(out_masked)
     return w
 
@@ -1345,10 +1942,15 @@ def upscale_tiled(
         img = w.extract_image_tile(img, tile_layout, index)
         return Control(control.mode, ImageOutput(img), None, control.strength, control.range)
 
-    def tiled_region(region: Region, index: int, tile_bounds: Bounds):
+    is_layout = models.arch in (Arch.moss, Arch.flux3)
+    layout_boxes = [r.find_layout_box(extent.initial) if is_layout else None for r in cond.regions]
+
+    def tiled_region(region: Region, index: int, tile_bounds: Bounds, layout_box: LayoutBox | None):
         region_bounds = Bounds.scale(region.bounds, upscale_factor)
         coverage = Bounds.intersection(tile_bounds, region_bounds).area / tile_bounds.area
         if coverage > 0.1:
+            if is_layout:
+                region.layout_box = layout_box.crop(tile_bounds) if layout_box else None
             if region.mask:
                 mask = region.mask.load(w, extent.initial)
                 mask = w.extract_mask_tile(mask, tile_layout, index)
@@ -1364,7 +1966,9 @@ def upscale_tiled(
         tile_mask = w.generate_tile_mask(tile_layout, i)
 
         tile_cond = cond.copy()
-        regions = [tiled_region(r, i, bounds) for r in tile_cond.regions]
+        regions = [
+            tiled_region(r, i, bounds, box) for r, box in zip(tile_cond.regions, layout_boxes)
+        ]
         tile_cond.regions = [r for r in regions if r is not None]
         tile_model, regions = apply_attention_mask(w, model, tile_cond, clip)
         tile_model = apply_regional_ip_adapter(w, tile_model, tile_cond.regions, no_reshape, models)
@@ -1499,7 +2103,10 @@ _layer_replace = {
     Arch.flux2_9b: "image {}",
     Arch.qwen_e_p: "Picture {}",
     Arch.qwen2: "<image{}>",
+    Arch.krea2: "image {}",
+    Arch.flux3: "<ref_image_{}>",
 }
+_layer_index_base = {Arch.flux3: 0}  # first reference (canvas or first control layer)
 _control_instructions = {
     ControlMode.style: "Apply the style from {}.",
     ControlMode.composition: "Maintain the structure and composition from {}.",
@@ -1530,7 +2137,7 @@ def build_instructions(cond: ConditioningInput, arch: Arch, inpaint: InpaintMode
         if instructions != "":
             cond.edit_reference = True
 
-    offset = 2 if cond.edit_reference else 1
+    offset = _layer_index_base.get(arch, 1) + (1 if cond.edit_reference else 0)
     for i, control in enumerate(cond.control):
         if control.mode.can_substitute_instruction(arch):
             if instruction := _control_instructions.get(control.mode):
@@ -1645,6 +2252,17 @@ def prepare(
     i.models.dynamic_caching = perf.dynamic_caching
     i.models.tiled_vae = perf.tiled_vae
     arch = i.models.version = resolve_arch(style, models)
+    if arch is Arch.sd15 or arch.is_sdxl_like:
+        i.prompt_mode = style.prompt_mode
+        i.a1111_gpu_noise = style.a1111_gpu_noise and i.prompt_mode == "a1111"
+        i.a1111_ensd = style.a1111_ensd
+    validate_prompt_mode(i, models.node_inputs)
+    qwen_edit = arch is Arch.qwen2 and cond.edit_reference
+    krea_edit = _prepare_krea_edit(i.models, cond, models)
+    instruction_edit = qwen_edit or krea_edit
+    if krea_edit:
+        perf = copy(perf)
+        perf.max_pixel_count = min(perf.max_pixel_count, 2) if perf.max_pixel_count > 0 else 2
 
     _check_server_has_models(i.models, i.conditioning.regions, models, files, style.name)
     _check_inpaint_model(inpaint, arch, models)
@@ -1660,14 +2278,19 @@ def prepare(
     if kind is WorkflowKind.generate:
         assert isinstance(canvas, Extent)
         i.images, i.batch_count = resolution.prepare_extent(
-            canvas, arch, ensure(style), perf, downscale=not is_live
+            canvas, arch, ensure(style), perf, downscale=not (is_live or krea_edit)
         )
         downscale_all_control_images(i.conditioning, canvas, i.images.extent.desired)
 
     elif kind is WorkflowKind.inpaint:
         assert isinstance(canvas, Image) and mask and inpaint and style
         i.images, _ = resolution.prepare_image(
-            canvas, arch, style, perf, inpaint=inpaint.use_inpaint_model
+            canvas,
+            arch,
+            style,
+            perf,
+            downscale=not instruction_edit,
+            inpaint=inpaint.use_inpaint_model,
         )
         i.images.hires_mask = mask.to_image(canvas.extent)
         upscale_extent, _ = resolution.prepare_extent(
@@ -1684,14 +2307,17 @@ def prepare(
 
     elif kind is WorkflowKind.refine:
         assert isinstance(canvas, Image) and style
+        # FLUX 3 Klein samples around 1 MP: large canvases are edited there, then upscaled
+        # and refined with the same references
+        allow_2pass = arch is Arch.flux3 and strength >= 0.7 and not is_live
         i.images, i.batch_count = resolution.prepare_image(
-            canvas, arch, style, perf, downscale=False
+            canvas, arch, style, perf, downscale=allow_2pass
         )
         downscale_all_control_images(i.conditioning, canvas.extent, i.images.extent.desired)
 
     elif kind is WorkflowKind.refine_region:
         assert isinstance(canvas, Image) and mask and inpaint and style
-        allow_2pass = strength >= 0.7
+        allow_2pass = strength >= 0.7 and not instruction_edit
         i.images, i.batch_count = resolution.prepare_image(
             canvas, arch, style, perf, downscale=allow_2pass
         )
@@ -1757,12 +2383,44 @@ def prepare_create_control_image(
 
 
 def create(i: WorkflowInput, models: ClientModels, comfy_mode=ComfyRunMode.server) -> ComfyWorkflow:
+    validate_prompt_mode(i, models.node_inputs)
+    result = _create(i, models, comfy_mode)
+    apply_prompt_mode(result, i)
+    return result
+
+
+def _create(
+    i: WorkflowInput, models: ClientModels, comfy_mode=ComfyRunMode.server
+) -> ComfyWorkflow:
     """
     Takes a WorkflowInput object and creates the corresponding ComfyUI workflow prompt.
     This should be a pure function, the workflow is entirely defined by the input.
     """
     workflow = ComfyWorkflow(models.node_inputs, comfy_mode)
+    workflow.a1111_mode = i.prompt_mode == "a1111"
+    if i.kind is WorkflowKind.remove_background:
+        return background.create(workflow, i.image, ensure(i.background_removal))
+    if i.models and i.models.version is Arch.krea2 and i.conditioning:
+        # Validate without changing the serialized request or silently selecting a LoRA.
+        checkpoint = copy(i.models)
+        checkpoint.loras = copy(i.models.loras)
+        if _prepare_krea_edit(checkpoint, i.conditioning, models):
+            if checkpoint.loras != i.models.loras:
+                raise RuntimeError(
+                    _(
+                        "Prepare the Krea 2 request with its reference LoRA before creating the workflow"
+                    )
+                )
+            if i.kind is WorkflowKind.upscale_tiled:
+                raise RuntimeError(
+                    _(
+                        "Krea 2 references are supported in Generate and Edit; use a separate upscale pass"
+                    )
+                )
     misc = MiscParams(i.batch_count, i.color_match, i.nsfw_filter)
+
+    if i.models is not None and i.sampling is not None:
+        _fix_qwen21_turbo(i.models, i.sampling)
 
     if i.kind is WorkflowKind.generate:
         return generate(

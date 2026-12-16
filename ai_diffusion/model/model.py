@@ -61,6 +61,7 @@ from ..style import Arch, Style, Styles
 from ..text import create_ai_generated_xmp, create_img_metadata
 from ..util import clamp, ensure, is_one, trim_text, unique
 from ..util import client_logger as log
+from .background import BackgroundWorkspace
 from .connection import Connection, ConnectionState
 from .control import ControlLayer, ControlLayerList
 from .custom_workflow import (
@@ -94,6 +95,7 @@ class Workspace(Enum):
     upscaling = 1
     animation = 3
     custom = 4
+    background = 5
 
 
 class ProgressKind(Enum):
@@ -185,6 +187,7 @@ class DocumentModel(QObject, ObservableProperties):
         self.control = ControlLayerList(self)
         self.inpaint = CustomInpaint()
         self.upscale = UpscaleWorkspace(self)
+        self.background = BackgroundWorkspace(self)
         self.live = LiveWorkspace(self)
         self.animation = AnimationWorkspace(self)
         self.custom = CustomWorkspace(workflows, self._generate_custom, self.jobs)
@@ -690,6 +693,8 @@ class DocumentModel(QObject, ObservableProperties):
     def clear_queued(self):
         to_remove = [job for job in self.jobs if job.state is JobState.queued]
         for job in to_remove:
+            if job.kind is JobKind.background_removal:
+                self.background.finish(job)
             self.jobs.remove(job)
         return [job.id for job in to_remove if job.id is not None]
 
@@ -734,6 +739,13 @@ class DocumentModel(QObject, ObservableProperties):
                 job.control.layer_id = self.add_control_layer(job, message.result).id
             elif job.kind is JobKind.upscaling:
                 self.add_upscale_layer(job)
+            elif job.kind is JobKind.background_removal:
+                try:
+                    self.background.apply(job)
+                except Exception as e:
+                    self._finish_job(job, ClientEvent.error)
+                    self.report_error(util.log_error(e))
+                    return
             self._finish_job(job, message.event)
         elif message.event is ClientEvent.interrupted:
             self._finish_job(job, message.event)
@@ -746,6 +758,8 @@ class DocumentModel(QObject, ObservableProperties):
             self.report_error(Error(ErrorKind.insufficient_funds, message.error, message.result))
 
     def _finish_job(self, job: Job, event: ClientEvent):
+        if job.kind is JobKind.background_removal:
+            self.background.finish(job)
         if job.kind is JobKind.upscaling:
             self.upscale.set_in_progress(False)
 

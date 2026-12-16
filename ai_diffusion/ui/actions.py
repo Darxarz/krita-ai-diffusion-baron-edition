@@ -8,6 +8,8 @@ def generate():
             model.generate()
         elif model.workspace is Workspace.upscaling:
             model.upscale_image()
+        elif model.workspace is Workspace.background:
+            model.background.remove_background()
         elif model.workspace is Workspace.animation:
             model.animation.generate()
         elif model.workspace is Workspace.custom:

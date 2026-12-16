@@ -20,6 +20,7 @@ class WorkflowKind(Enum):
     upscale_tiled = 5
     control_image = 6
     custom = 7
+    remove_background = 8
 
 
 @dataclass
@@ -65,6 +66,10 @@ class CheckpointInput:
     self_attention_guidance: bool = False
     dynamic_caching: bool = False
     tiled_vae: bool = False
+    krea2_reference_mode: str = "identity"
+    krea2_ref_boost: float = 4.0
+    krea2_grounding_px: int = 768
+    krea2_ref_position: str = "auto"
 
 
 @dataclass
@@ -183,6 +188,24 @@ class CustomWorkflowInput:
 
 
 @dataclass
+class BackgroundRemovalInput:
+    model: str = "BiRefNet-HR-matting"
+    isolate_subject: bool = True
+    subject: str = "person"
+    exclude: str = "chair"
+    threshold: float = 0.3
+    detail_margin: int = 8
+    process_resolution: int = 1536
+    edge_offset: int = 0
+    edge_blur: int = 0
+    refine_foreground: bool = True
+    subject_detector: str = "segm/person_yolov8m-seg.pt"
+    output_seed: int = 0
+    refine_subject: bool = False
+    sam_model: str = "sam_vit_b_01ec64.pth"
+
+
+@dataclass
 class WorkflowInput:
     kind: WorkflowKind
     images: ImageInput | None = None
@@ -197,6 +220,10 @@ class WorkflowInput:
     color_match: float = 0.0
     nsfw_filter: float = 0.0
     custom_workflow: CustomWorkflowInput | None = None
+    background_removal: BackgroundRemovalInput | None = None
+    prompt_mode: str = "comfy"
+    a1111_gpu_noise: bool = False
+    a1111_ensd: int = 0
 
     @property
     def extent(self):
@@ -245,6 +272,8 @@ class WorkflowInput:
 
     @property
     def cost(self):
+        if self.kind is WorkflowKind.remove_background:
+            return 0
         if self.kind is WorkflowKind.control_image:
             return 1
         if self.kind is WorkflowKind.upscale_simple:
@@ -266,6 +295,10 @@ def _base_cost(arch: Arch):
     if arch.is_sdxl_like:
         return 2
     if arch.is_flux_like or arch.is_flux2:
+        return 4
+    if arch is Arch.moss:
+        return 5
+    if arch is Arch.flux3:
         return 4
     if arch is Arch.zimage:
         return 6

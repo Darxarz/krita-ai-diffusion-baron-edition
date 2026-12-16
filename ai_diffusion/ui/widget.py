@@ -46,6 +46,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..backend.client import filter_supported_styles, resolve_arch
+from ..backend.orchestrion_client import OrchestrionClient
 from ..backend.workflow import apply_strength, snap_to_percent
 from ..localization import translate as _
 from ..model.connection import ConnectionState
@@ -79,6 +80,7 @@ from ..text import (
 from ..util import ensure, is_one
 from . import actions, theme
 from .autocomplete import PromptAutoComplete
+from .search_combo import SearchableComboBox
 from .settings_widgets import ExpanderButton
 from .theme import SignalBlocker
 
@@ -204,9 +206,10 @@ class StyleSelectWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.setLayout(layout)
 
-        self._combo = QComboBox(self)
+        self._combo = SearchableComboBox(self)
+        self._combo.setToolTip(_("Type to search styles"))
         self.update_styles()
-        self._combo.currentIndexChanged.connect(self.change_style)
+        self._combo.selection_committed.connect(self.change_style)
         layout.addWidget(self._combo, 3)
 
         if show_quality:
@@ -239,6 +242,7 @@ class StyleSelectWidget(QWidget):
             recent.insert(0, self._value)
         self._styles = recent + remaining
         with SignalBlocker(self._combo):
+            self._combo.cancel_search()
             self._combo.clear()
             for style in recent:
                 icon = theme.checkpoint_icon(resolve_arch(style, client))
@@ -280,6 +284,7 @@ class StyleSelectWidget(QWidget):
     @value.setter
     def value(self, style: Style):
         if style != self._value:
+            self._combo.cancel_search()
             self._value = style
             if style not in self._styles:
                 self.update_styles()
@@ -789,6 +794,7 @@ class WorkspaceSelectWidget(QToolButton):
         Workspace.upscaling: theme.icon("workspace-upscaling"),
         Workspace.animation: theme.icon("workspace-animation"),
         Workspace.custom: theme.icon("workspace-custom"),
+        Workspace.background: theme.icon("inpaint-replace_background"),
     }
 
     _value = Workspace.generation
@@ -799,6 +805,7 @@ class WorkspaceSelectWidget(QToolButton):
         menu = QMenu(self)
         menu.addAction(self._create_action(_("Generate"), Workspace.generation))
         menu.addAction(self._create_action(_("Upscale"), Workspace.upscaling))
+        menu.addAction(self._create_action(_("Separate background"), Workspace.background))
         menu.addAction(self._create_action(_("Animation"), Workspace.animation))
         menu.addAction(self._create_action(_("Graph"), Workspace.custom))
 
@@ -866,7 +873,11 @@ class GenerateButton(QPushButton):
         return QSize(fm.horizontalAdvance(self._operation) + 40, 12 + int(1.3 * fm.height()))
 
     def enterEvent(self, event: QEnterEvent | None):
-        if (client := root.connection.client_if_connected) and client.user:
+        if (
+            (client := root.connection.client_if_connected)
+            and client.user
+            and not isinstance(client, OrchestrionClient)
+        ):
             self._cost = self.model.estimate_cost(self._kind)
 
     def leaveEvent(self, a0: QEvent | None):

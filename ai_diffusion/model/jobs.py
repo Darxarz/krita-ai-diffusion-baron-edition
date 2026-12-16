@@ -38,6 +38,7 @@ class JobKind(Enum):
     animation_batch = 4  # single frame as part of an animation batch
     animation_frame = 5  # just a single frame
     animation = 6  # full animation in one job
+    background_removal = 7
 
 
 @dataclass
@@ -166,9 +167,11 @@ class JobQueue(QObject):
     result_used = pyqtSignal(Item)
     result_flags_changed = pyqtSignal(Item)
     result_discarded = pyqtSignal(Item)
+    history_cleared = pyqtSignal()
 
     def __init__(self):
         super().__init__()
+        self.preserve_evicted_history = False
         self._entries: deque[Job] = deque()
         self._selection: list[JobQueue.Item] = []
         self._previous_selection: JobQueue.Item | None = None
@@ -252,17 +255,18 @@ class JobQueue(QObject):
         elif self._previous_selection is not None and self.has_item(self._previous_selection):
             self.selection = [self._previous_selection]
 
-    def _discard_job(self, job: Job):
+    def _discard_job(self, job: Job, *, evicted=False):
         self._entries.remove(job)
         self._memory_usage -= job.results.size / (1024**2)
-        self.job_discarded.emit(job)
+        if not (evicted and self.preserve_evicted_history):
+            self.job_discarded.emit(job)
 
     def prune(self, keep: Job):
         for job in list(self._entries):
             if self._memory_usage <= settings.history_size or job is keep:
                 break
             if not any(job.flags.values()):
-                self._discard_job(job)
+                self._discard_job(job, evicted=True)
 
     def discard(self, job_id: str, index: int):
         job = ensure(self.find(job_id))
@@ -293,6 +297,7 @@ class JobQueue(QObject):
                 for index in reversed(range(len(job.results))):
                     if not job.flags.get(index):
                         self.discard(ensure(job.id), index)
+        self.history_cleared.emit()
 
     def any_executing(self):
         return any(j.state is JobState.executing for j in self._entries)

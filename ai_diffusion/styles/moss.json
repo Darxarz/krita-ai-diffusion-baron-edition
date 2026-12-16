@@ -3,6 +3,8 @@
     "version": 2,
     "architecture": "auto",
     "checkpoints": [
+        "moss/moss_image_sft_int8_convrot.safetensors",
+        "moss_image_sft.safetensors",
         "moss_image_sft_bf16.safetensors",
         "moss_image_sft_int8_convrot.safetensors"
     ],

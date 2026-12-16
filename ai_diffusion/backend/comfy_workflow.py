@@ -65,6 +65,7 @@ class ComfyWorkflow:
         self.image_data: dict[str, bytes] = {}
         self.node_count = 0
         self.sample_count = 0
+        self.a1111_mode = False
         self.node_defs = node_defs or ComfyObjectInfo({})
         self._cache: dict[str, Output | Output2 | Output3 | Output4] = {}
         self._run_mode: ComfyRunMode = run_mode
@@ -351,6 +352,10 @@ class ComfyWorkflow:
         seed=-1,
         extent: Extent | None = None,
     ):
+        if self.a1111_mode:
+            return self.ksampler_advanced(
+                model, cond, latent_image, sampler, scheduler, steps, start_at_step, cfg, seed
+            )
         self.sample_count += steps - start_at_step
 
         if arch.is_flux_like:
@@ -397,6 +402,14 @@ class ComfyWorkflow:
                 steps=steps,
                 model_type=model_type,
                 denoise=1.0,
+            )
+        elif scheduler == "qwen21_turbo":
+            # Distillation schedule fixed by the official Qwen Image 2.1 Turbo template.
+            # The sigma list defines the 8 steps; the steps argument is ignored.
+            return self.add(
+                "ManualSigmas",
+                output_count=1,
+                sigmas="1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0",
             )
         elif scheduler == "gits":
             return self.add(
@@ -594,7 +607,7 @@ class ComfyWorkflow:
         w, h = extent.width, extent.height
         if arch.is_flux_like or arch.is_qwen_like or arch in (Arch.sd3, Arch.chroma, Arch.zimage):
             return self.add("EmptySD3LatentImage", 1, width=w, height=h, batch_size=batch_size)
-        if arch.is_flux2 or arch is Arch.ernie:
+        if arch.is_flux2 or arch in (Arch.ernie, Arch.moss, Arch.flux3):
             return self.add("EmptyFlux2LatentImage", 1, width=w, height=h, batch_size=batch_size)
         else:
             return self.add("EmptyLatentImage", 1, width=w, height=h, batch_size=batch_size)
@@ -667,6 +680,31 @@ class ComfyWorkflow:
     def reference_latent(self, conditioning: Output, latent: Output):
         return self.add("ReferenceLatent", 1, conditioning=conditioning, latent=latent)
 
+    def reference_multi_latent(
+        self,
+        cond: ConditioningOutput,
+        vae: Output,
+        images: list[Output],
+        megapixels: float | None = 1.0,
+    ):
+        """Encodes each image (resized to `megapixels`, or at its size if None) and appends it
+        to positive and negative."""
+        inputs: dict[str, Any] = {f"images.image{i}": image for i, image in enumerate(images)}
+        if megapixels is None:
+            inputs["resolution"] = "keep resolution"
+        else:
+            inputs["resolution"] = "resize"
+            inputs["resolution.megapixels"] = megapixels
+        positive, negative, _ = self.add(
+            "ReferenceMultiLatent",
+            3,
+            positive=cond.positive,
+            negative=cond.negative,
+            vae=vae,
+            **inputs,
+        )
+        return ConditioningOutput(positive, negative)
+
     def text_encode_qwen_image_edit(
         self, clip: Output, vae: Output | None, image: Output, prompt: str | Output
     ):
@@ -701,7 +739,8 @@ class ComfyWorkflow:
         negative: str | Output,
     ):
         images = [] if images is None else images
-        assert len(images) <= 10, "Qwen Image 2.1 supports a maximum of 10 reference images"
+        if len(images) > 10:
+            raise ValueError("Qwen Image 2.1 supports a maximum of 10 reference images")
         args = {
             "clip": clip,
             "vae": vae,
@@ -711,8 +750,46 @@ class ComfyWorkflow:
         }
         for i, image in enumerate(images):
             args[f"images.image_{i + 1}"] = image
-        positive, negative, _ = self.add("TextEncodeQwenImage21", 3, **args)
-        return ConditioningOutput(positive, negative)
+        positive, negative, latent = self.add("TextEncodeQwenImage21", 3, **args)
+        return ConditioningOutput(positive, negative), latent
+
+    def text_encode_krea2_edit(
+        self, clip: Output, images: list[Output], prompt: str | Output, grounding_px: int = 768
+    ):
+        args: dict[str, Input] = {"clip": clip, "prompt": prompt, "grounding_px": grounding_px}
+        if images:
+            args["image"] = images[0]
+        if len(images) > 1:
+            args["image_b"] = images[1]
+        return self.add_cached("Krea2EditGroundedEncode", 1, **args)
+
+    def patch_krea2_edit(
+        self,
+        model: Output,
+        vae: Output,
+        images: list[Output],
+        target_latent: Output,
+        fit_mode: str = "fit",
+        ref_boost: float = 1.0,
+        positions: tuple[str, str] | None = None,
+    ):
+        # The pixel path overrides source_latent. Reuse the target for the required
+        # placeholder and pre-encode references before the sampler loads the model.
+        args: dict[str, Input] = {
+            "model": model,
+            "vae": vae,
+            "source_latent": target_latent,
+            "source_image": images[0],
+            "target_latent": target_latent,
+            "fit_mode": fit_mode,
+            "ref_boost": ref_boost,
+            "ref_boost_a": 1.0,
+        }
+        if len(images) > 1:
+            args["source_image_b"] = images[1]
+        if positions:
+            args["ref_position"], args["ref_position_a"] = positions
+        return self.add("Krea2EditModelPatch", 1, **args)
 
     def background_region(self, conditioning: Output):
         return self.add("ETN_BackgroundRegion", 1, conditioning=conditioning)
@@ -1019,8 +1096,11 @@ class ComfyWorkflow:
             height=bounds.height,
         )
 
-    def scale_image(self, image: Output, extent: Extent, method="lanczos"):
-        return self.add(
+    def scale_image(self, image: Output, extent: Extent, method="lanczos", *, preserve_alpha=False):
+        alpha = None
+        if preserve_alpha:
+            image, alpha = self.add("SplitImageWithAlpha", 2, image=image)
+        result = self.add(
             "ImageScale",
             1,
             image=image,
@@ -1029,6 +1109,9 @@ class ComfyWorkflow:
             upscale_method=method,
             crop="disabled",
         )
+        if alpha is not None:
+            result = self.add("JoinImageWithAlpha", 1, image=result, alpha=alpha)
+        return result
 
     def scale_control_image(self, image: Output, extent: Extent):
         return self.add(
@@ -1040,9 +1123,15 @@ class ComfyWorkflow:
             resize_mode="Just Resize",
         )
 
-    def upscale_image(self, upscale_model: Output, image: Output):
+    def upscale_image(self, upscale_model: Output, image: Output, *, preserve_alpha=False):
         self.sample_count += 4  # approx, actual number depends on model and image size
-        return self.add("ImageUpscaleWithModel", 1, upscale_model=upscale_model, image=image)
+        alpha = None
+        if preserve_alpha:
+            image, alpha = self.add("SplitImageWithAlpha", 2, image=image)
+        result = self.add("ImageUpscaleWithModel", 1, upscale_model=upscale_model, image=image)
+        if alpha is not None:
+            result = self.add("JoinImageWithAlpha", 1, image=result, alpha=alpha)
+        return result
 
     def invert_image(self, image: Output):
         return self.add("ImageInvert", 1, image=image)
@@ -1076,11 +1165,21 @@ class ComfyWorkflow:
         )
 
     def color_match(
-        self, target: Output, reference: Output, exclude_mask: Output | None = None, strength=1.0
+        self,
+        target: Output,
+        reference: Output,
+        exclude_mask: Output | None = None,
+        strength=1.0,
+        *,
+        preserve_alpha=False,
     ):
         if strength <= 0.0:
             return target
-        return self.add(
+        alpha = None
+        if preserve_alpha:
+            target, alpha = self.add("SplitImageWithAlpha", 2, image=target)
+            reference, _ = self.add("SplitImageWithAlpha", 2, image=reference)
+        result = self.add(
             "INPAINT_ColorMatch",
             1,
             target=target,
@@ -1088,6 +1187,9 @@ class ComfyWorkflow:
             exclude_mask=exclude_mask,
             strength=strength,
         )
+        if alpha is not None:
+            result = self.add("JoinImageWithAlpha", 1, image=result, alpha=alpha)
+        return result
 
     def crop_mask(self, mask: Output, bounds: Bounds):
         return self.add(
@@ -1158,7 +1260,13 @@ class ComfyWorkflow:
     def stabilize_mask(self, mask: Output, epsilon=0.01):
         return self.add("INPAINT_StabilizeMask", 1, mask=mask, epsilon=epsilon)
 
-    def apply_mask(self, image: Output, mask: Output):
+    def apply_mask(self, image: Output, mask: Output, *, preserve_alpha=False):
+        if preserve_alpha:
+            image, alpha = self.add("SplitImageWithAlpha", 2, image=image)
+            opacity = self.add("InvertMask", 1, mask=alpha)
+            mask = self.add(
+                "MaskComposite", 1, destination=opacity, source=mask, x=0, y=0, operation="multiply"
+            )
         return self.add("ETN_ApplyMaskToImage", 1, image=image, mask=mask)
 
     def translate(self, text: str | Output):
@@ -1297,6 +1405,19 @@ class ComfyWorkflow:
             start_percent=0.15,
             end_percent=0.95,
             verbose=False,
+        )
+
+    def skip_layer_guidance_dit_simple(
+        self, model: Output, double_layers="", single_layers="", start=0.0, end=1.0
+    ):
+        return self.add(
+            "SkipLayerGuidanceDiTSimple",
+            1,
+            model=model,
+            double_layers=double_layers,
+            single_layers=single_layers,
+            start_percent=start,
+            end_percent=end,
         )
 
     def create_hook_lora(self, loras: list[tuple[str, float]]):

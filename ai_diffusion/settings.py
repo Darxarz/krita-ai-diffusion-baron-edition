@@ -10,6 +10,7 @@ from typing import Any, ClassVar, NamedTuple
 from PyQt6.QtCore import QObject, pyqtSignal
 
 from .localization import translate as _
+from .orchestrion import migrate_url, website_url
 from .platform_tools import is_macos
 from .util import client_logger as log
 from .util import encode_json, read_json_with_comments, user_data_dir
@@ -20,6 +21,7 @@ class ServerMode(Enum):
     managed = 0
     external = 1
     cloud = 2
+    orchestrion = 3
 
 
 class ServerBackend(Enum):
@@ -186,6 +188,15 @@ class Settings(QObject):
 
     access_token: str
     _access_token = Setting(_("Cloud Access Token"), "")
+
+    orchestrion_url: str
+    _orchestrion_url = Setting("Orchestrion", website_url)
+    orchestrion_token: str
+    _orchestrion_token = Setting(_("Orchestrion device credential"), "")
+    orchestrion_device_id: str
+    _orchestrion_device_id = Setting("Orchestrion inbox device id", "")
+    orchestrion_inbox_auto_open: bool
+    _orchestrion_inbox_auto_open = Setting("Open pictures sent from the website", True)
 
     server_path: str
     _server_path = Setting(
@@ -570,6 +581,8 @@ class Settings(QObject):
                     else:
                         log.error(f"{path}: {v} is not a valid value for '{k}'")
                         self._values[k] = setting.default
+            for key in ("orchestrion_url", "server_url"):
+                self._values[key] = migrate_url(self._values[key])
         except Exception as e:
             log.error(f"Failed to load settings: {e}")
 

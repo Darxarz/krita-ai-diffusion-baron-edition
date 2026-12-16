@@ -1,3 +1,5 @@
+import pytest
+
 from ai_diffusion.backend.api import LoraInput
 from ai_diffusion.files import File, FileCollection
 from ai_diffusion.image import Bounds
@@ -161,6 +163,20 @@ def test_extract_loras():
         extract_loras("a ship <lora:lora-one:test-invalid-str>", loras)
     except Exception as e:
         assert str(e).startswith("Invalid LoRA strength")
+
+
+@pytest.mark.parametrize(
+    "name", ["Artists/Boxerhole_Style_PonySDXL ", " Artists\\Boxerhole_Style_PonySDXL"]
+)
+def test_extract_lora_path_with_surrounding_whitespace(name):
+    loras = FileCollection()
+    loras.add(File.remote("Artists\\Boxerhole_Style_PonySDXL.safetensors"))
+    assert extract_loras(f"a portrait <lora:{name}:0.67>", loras) == (
+        "a portrait",
+        [LoraInput(loras[0].id, 0.67)],
+    )
+    with pytest.raises(Exception, match="LoRA not found"):
+        extract_loras("<lora:missing:1>", loras)
 
 
 def test_extract_loras_meta():
@@ -401,3 +417,15 @@ class TestSelectOnCursorPos:
         assert select_on_cursor_pos("(foo:1.3), bar, baz", 1) == (0, 9)
         assert select_on_cursor_pos("foo, (bar:1.1), baz", 6) == (5, 14)
         assert select_on_cursor_pos("foo, (bar:1.1) <bar:baz:1.0>", 16) == (15, 28)
+
+
+def test_append_gallery_lora_preserves_prompt_and_existing_weights():
+    from ai_diffusion.text import append_lora
+
+    assert (
+        append_lora("portrait", "action\\ExcessiveAnimeNosebleed-000013.safetensors")
+        == "portrait <lora:action/ExcessiveAnimeNosebleed-000013>"
+    )
+    weighted = "portrait <lora:action/ExcessiveAnimeNosebleed-000013:0.6>"
+    assert append_lora(weighted, "action/ExcessiveAnimeNosebleed-000013.safetensors") == weighted
+    assert append_lora("", "styles/Ink.pt") == "<lora:styles/Ink>"

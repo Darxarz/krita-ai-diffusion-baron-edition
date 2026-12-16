@@ -110,6 +110,13 @@
         "minimum_steps": 3,
         "cfg": 1.0
     },
+    "Qwen Image 2.1 - Euler": {
+        "sampler": "euler",
+        "scheduler": "simple",
+        "steps": 25,
+        "minimum_steps": 4,
+        "cfg": 1.0
+    },
     "Flux 2 - Euler": {
         "sampler": "euler",
         "scheduler": "flux2",
@@ -123,6 +130,20 @@
         "steps": 8,
         "fixed_step_count": true,
         "minimum_steps": 0,
+        "cfg": 1.0
+    },
+    "MOSS - Euler uniform": {
+        "sampler": "euler",
+        "scheduler": "sgm_uniform",
+        "steps": 30,
+        "minimum_steps": 20,
+        "cfg": 3.0
+    },
+    "FLUX 3 Klein - Euler": {
+        "sampler": "euler",
+        "scheduler": "simple",
+        "steps": 16,
+        "minimum_steps": 8,
         "cfg": 1.0
     }
 }

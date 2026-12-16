@@ -389,3 +389,188 @@ async def test_history(workflows_dir: Path, legacy_timestamp: bool):
     # Pixel values should be close to the originals (allow for WebP compression rounding)
     assert Image.compare(restored_a, img_a) < 0.02
     assert Image.compare(restored_b, img_b) < 0.02
+
+
+@qtapp
+async def test_baron_archive_keeps_evicted_results(workflows_dir: Path):
+    document = Krita.instance().openDocument("baron archive")
+    document.setAnnotation(
+        "ai_diffusion/ui.json",
+        "Baron history",
+        QByteArray(json.dumps({"version": 1, "baron_history_unlimited": True}).encode()),
+    )
+    model = _make_model(document, workflows_dir)
+    sync = ModelSync(model)
+    previous = settings.history_size, settings.history_storage
+    settings.history_size = settings.history_storage = 0
+    try:
+        for index in range(2):
+            params = JobParams(Bounds(12, 35, 32, 24), "character", seed=index)
+            job = model.jobs.add_job(Job(f"baron-job-{index}", JobKind.diffusion, params))
+            model.jobs.set_results(job, ImageCollection([Image.create(Extent(32, 24))]))
+            model.jobs.notify_finished(job)
+            if sync._image_task is not None:
+                await sync._image_task
+        assert len(sync._history) == 2
+        assert model.jobs.find("baron-job-0") is None
+        sync._save()
+        state = json.loads(bytes(document.annotation("ai_diffusion/ui.json")))
+        assert state["baron_history_unlimited"] is True
+        assert len(state["history"]) == 2
+        assert document.annotation("ai_diffusion/result0.webp").size() > 0
+        model.jobs.clear()
+        assert sync._history == []
+        assert document.annotation("ai_diffusion/result0.webp").size() == 0
+    finally:
+        settings.history_size, settings.history_storage = previous
+
+
+@pytest.fixture()
+def root_connection():
+    from ai_diffusion.model.root import root as plugin_root
+
+    connection = Connection()
+    previous = getattr(plugin_root, "_connection", None)
+    plugin_root._connection = connection
+    yield connection
+    if previous is None:
+        del plugin_root._connection
+    else:
+        plugin_root._connection = previous
+
+
+@pytest.mark.parametrize("key_order", ["declaration", "alphabetical"])
+@qtapp
+async def test_control_layer_custom_strength(
+    workflows_dir: Path, root_connection: Connection, key_order: str
+):
+    """Custom strength & range of control layers must survive save/load (upstream #2621), also
+    for documents stored by older versions which wrote properties in alphabetical order."""
+
+    krita_doc = Krita.instance().openDocument("test")
+    model1 = _make_model(krita_doc, workflows_dir)
+    region = model1.regions.emplace()
+    for control in (model1.control.emplace(model1.regions), model1.control.emplace(region)):
+        control.mode = ControlMode.pose
+        control.preset_value = 3
+        control.use_custom_strength = True
+        control.strength = 20
+        control.start = 0.1
+        control.end = 0.5
+    ModelSync(model1)._save()
+
+    if key_order == "alphabetical":
+        state_bytes = model1.document.find_annotation("ui.json")
+        assert state_bytes is not None
+        state = json.loads(state_bytes.data().decode("utf-8"))
+        state["control"] = [dict(sorted(c.items())) for c in state["control"]]
+        model1.document.annotate("ui.json", QByteArray(json.dumps(state).encode("utf-8")))
+
+    Krita.instance().setActiveDocument(krita_doc)
+    doc2 = KritaDocument(krita_doc, None)
+    model2 = DocumentModel(
+        doc2, root_connection, WorkflowCollection(root_connection, folder=workflows_dir)
+    )
+    _sync2 = ModelSync(model2)
+
+    region2 = next(iter(model2.regions))
+    controls = [c for c in model2.control.all if not c.prompt_kind]
+    assert [c._region for c in controls] == [model2.regions, region2]
+    for control in controls:
+        assert control.mode is ControlMode.pose
+        assert control.preset_value == 3
+        assert control.use_custom_strength
+        assert control.strength == 20
+        assert control.start == pytest.approx(0.1)
+        assert control.end == pytest.approx(0.5)
+
+
+@qtapp
+async def test_large_seed_is_kept(workflows_dir: Path):
+    """Seeds go up to 2**32 - 1; a C int signal used to truncate values above 2**31."""
+    model = _make_model(Krita.instance().openDocument("test"), workflows_dir)
+    received = []
+    model.seed_changed.connect(received.append)
+    model.seed = 3_000_000_000
+    assert model.seed == 3_000_000_000 and received == [3_000_000_000]
+
+
+@qtapp
+async def test_android_integer_numbers_restore_prompts_and_history(workflows_dir: Path):
+    document = Krita.instance().openDocument("android integer JSON")
+    # At least 64 px: smaller history images are stored as JPEG without alpha
+    images = ImageCollection([Image.create(Extent(64, 64), fill=0x46112233)])
+    blob, offsets = images.to_bytes()
+    state = {
+        "version": 1,
+        "strength": 1,
+        "resolution_multiplier": 1,
+        "upscale": {"factor": 2, "strength": 1, "unblur_strength": 0},
+        "live": {"strength": 1},
+        "root": {"positive": "Android generation prompt", "negative": "blurry"},
+        "edit": {"positive": "Android edit prompt"},
+        "history": [
+            {
+                "id": "android-job",
+                "slot": 0,
+                "offsets": offsets,
+                "params": {
+                    "bounds": [11, 29, 64, 64],
+                    "name": "Android generation prompt",
+                    "seed": 4294967295,
+                },
+                "in_use": {"0": True},
+            }
+        ],
+    }
+    document.setAnnotation(
+        "ai_diffusion/ui.json", "AI Diffusion", QByteArray(json.dumps(state).encode())
+    )
+    document.setAnnotation("ai_diffusion/result0.webp", "AI Diffusion", blob)
+    model = _make_model(document, workflows_dir)
+    sync = ModelSync(model)
+
+    assert model.upscale.factor == pytest.approx(2.0) and type(model.upscale.factor) is float
+    assert model.upscale.unblur_strength == pytest.approx(0.0)
+    assert model.regions.positive == "Android generation prompt"
+    assert model.regions.positive_edit == "Android edit prompt"
+    assert model.regions.negative == "blurry"
+    job = model.jobs.find("android-job")
+    assert job is not None and job.state is JobState.finished
+    assert job.params.seed == 4294967295 and job.result_was_used(0)
+    assert job.results[0]._qimage.pixelColor(0, 0).alpha() == 70
+    assert job.params.bounds == Bounds(11, 29, 64, 64)
+    sync._save()
+    saved = json.loads(bytes(document.annotation("ai_diffusion/ui.json")))
+    assert type(saved["upscale"]["factor"]) is float
+    assert len(saved["history"]) == 1
+
+
+@qtapp
+async def test_legacy_android_prompt_banks_recovered_once(workflows_dir: Path):
+    document = Krita.instance().openDocument("legacy android prompt banks")
+    state = {"version": 1, "upscale": {"factor": 2}, "root": {"positive": "old desktop prompt"}}
+    native = {
+        "schema": 1,
+        "mode": "edit",
+        "prompt_banks": {
+            "generate": {"prompt": "Android generation", "negative": "bad generation"},
+            "edit": {"prompt": "Android edit", "negative": "bad edit"},
+        },
+    }
+    document.setAnnotation(
+        "ai_diffusion/ui.json", "AI Diffusion", QByteArray(json.dumps(state).encode())
+    )
+    document.setAnnotation("baron-native-state", "Baron", QByteArray(json.dumps(native).encode()))
+    model = _make_model(document, workflows_dir)
+    sync = ModelSync(model)
+    assert model.regions.positive == "Android generation"
+    assert model.regions.negative == "bad generation"
+    assert model.regions.positive_edit == "Android edit"
+    model.regions.positive = "new desktop prompt"
+    sync._save()
+    reopened = _make_model(document, workflows_dir)
+    restored = ModelSync(reopened)
+    assert reopened.regions.positive == "new desktop prompt"
+    assert reopened.regions.positive_edit == "Android edit"
+    assert len(restored._history) == 0

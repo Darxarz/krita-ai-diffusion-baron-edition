@@ -27,6 +27,7 @@ from ..model.updates import UpdateState
 from ..settings import ServerMode, settings
 from . import theme
 from .animation import AnimationWidget
+from .background import BackgroundWidget
 from .custom_workflow import CustomWorkflowPlaceholder, CustomWorkflowWidget
 from .generation import GenerationWidget
 from .history import HistoryWidget
@@ -280,10 +281,11 @@ class WelcomeWidget(QWidget):
 class ImageDiffusionWidget(DockWidget):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(_("AI Image Generation"))
+        self.setWindowTitle("Krita AI Diffusion Baron Edition")
         self._welcome = WelcomeWidget(root.server)
         self._generation = GenerationWidget()
         self._upscaling = UpscaleWidget()
+        self._background = BackgroundWidget()
         self._animation = AnimationWidget()
         self._custom = CustomWorkflowWidget()
         self._custom_placeholder = CustomWorkflowPlaceholder()
@@ -291,6 +293,7 @@ class ImageDiffusionWidget(DockWidget):
         self._frame.addWidget(self._welcome)
         self._frame.addWidget(self._generation)
         self._frame.addWidget(self._upscaling)
+        self._frame.addWidget(self._background)
         self._frame.addWidget(self._animation)
         self._frame.addWidget(self._custom)
         self._frame.addWidget(self._custom_placeholder)
@@ -329,6 +332,9 @@ class ImageDiffusionWidget(DockWidget):
         elif model.workspace is Workspace.upscaling:
             self._upscaling.model = model
             self._frame.setCurrentWidget(self._upscaling)
+        elif model.workspace is Workspace.background:
+            self._background.model = model
+            self._frame.setCurrentWidget(self._background)
         elif model.workspace is Workspace.animation:
             self._animation.model = model
             self._frame.setCurrentWidget(self._animation)

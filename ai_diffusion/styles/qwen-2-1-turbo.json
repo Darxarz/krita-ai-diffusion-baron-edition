@@ -3,6 +3,8 @@
     "version": 2,
     "architecture": "auto",
     "checkpoints": [
+        "Qwen21/qwen_image_2.1_turbo_int8_convrot.safetensors",
+        "Qwen21/qwen_image_2.1_turbo_bf16.safetensors",
         "qwen_image_2.1_turbo_bf16.safetensors",
         "qwen_image_2.1_turbo_int8_convrot.safetensors"
     ],
