@@ -38,3 +38,7 @@ build/
 *.log
 *.keystore
 .env*
+
+# Baron Studio
+.venv/
+data/
