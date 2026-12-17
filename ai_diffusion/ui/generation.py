@@ -17,7 +17,6 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QMenu,
     QProgressBar,
-    QPushButton,
     QScrollArea,
     QToolButton,
     QVBoxLayout,
@@ -111,10 +110,6 @@ class GenerationWidget(QWidget):
         style_layout = QHBoxLayout()
         style_layout.addWidget(self.workspace_select)
         style_layout.addWidget(self.style_select)
-        self.kadance_button = QPushButton(_("Kadance…"), self)
-        self.kadance_button.setToolTip(_("Improve the prompt using the canvas and references"))
-        self.kadance_button.clicked.connect(self.show_kadance)
-        style_layout.addWidget(self.kadance_button)
         layout.addLayout(style_layout)
 
         self.context = ContextWidget(self)
