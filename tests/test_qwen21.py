@@ -364,7 +364,7 @@ async def test_baron_updater_does_not_replace_fork(tmp_path):
             return {
                 "schema": 1,
                 "edition": "baron",
-                "channel": "stable",
+                "channel": "krita6",
                 "windows": {"version": "1.53.1"},
             }
 

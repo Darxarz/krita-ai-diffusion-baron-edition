@@ -28,7 +28,7 @@ def manifest(data) -> dict[str, Any]:
     return {
         "schema": 1,
         "edition": "baron",
-        "channel": "stable",
+        "channel": "krita6",
         "windows": {
             "version": "1.53.0-baron.6",
             "url": "https://orchestrion.ink/baron-updates/releases/plugin.zip",
@@ -97,6 +97,13 @@ def test_update_metadata_rejects_wrong_channel_and_package(field, value):
     m = manifest(archive())
     m["windows"][field] = value
     with pytest.raises(ValueError):
+        baron_updates.package_info(m, "1.53.0-baron.5", baron_updates.feed_url)
+
+
+def test_update_rejects_krita5_feed():
+    m = manifest(archive())
+    m["channel"] = "stable"
+    with pytest.raises(ValueError, match="channel"):
         baron_updates.package_info(m, "1.53.0-baron.5", baron_updates.feed_url)
 
 

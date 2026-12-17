@@ -7,7 +7,9 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
-feed_url = "https://orchestrion.ink/baron-updates/stable-ink.json"
+# Krita 6 builds (2.x) have their own feed, so Krita 5 plugins never receive them.
+channel = "krita6"
+feed_url = "https://orchestrion.ink/baron-updates/krita6-ink.json"
 max_package_bytes = 32 * 1024 * 1024
 
 
@@ -19,7 +21,7 @@ def version_key(version: str):
 
 
 def package_info(data: dict, current_version: str, feed: str):
-    if data.get("schema") != 1 or data.get("edition") != "baron" or data.get("channel") != "stable":
+    if data.get("schema") != 1 or data.get("edition") != "baron" or data.get("channel") != channel:
         raise ValueError("Invalid Baron update channel")
     package = data.get("windows", {})
     version = package.get("version", "")
